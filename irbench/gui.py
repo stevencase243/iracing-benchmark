@@ -54,8 +54,18 @@ class Row(tk.Frame):
     def __init__(self, master, app, key, page):
         super().__init__(master, bg=CARD)
         self.app, self.key, self.page = app, key, page
+        self.kind = options.info(key)[2]
+        self.widget = None
+        self.value = None
+        self.ui = False
+
+    def ensure_ui(self):
+        """Build the row's labels the first time its page is shown (rows on pages nobody opens cost nothing)."""
+        if self.ui:
+            return
+        self.ui = True
+        app, key = self.app, self.key
         label, _group, kind, note = options.info(key)
-        self.kind = kind
         self.grid_columnconfigure(0, weight=1)
         left = tk.Frame(self, bg=CARD)
         left.grid(row=0, column=0, sticky="w", padx=(_px(4), _px(12)), pady=_px(6))
@@ -76,8 +86,6 @@ class Row(tk.Frame):
         self.reset.bind("<Enter>", lambda e: self.reset.configure(fg=TEXT))
         self.reset.bind("<Leave>", lambda e: self.reset.configure(fg=MUTED))
         self.reset.grid(row=0, column=2, padx=(_px(4), _px(6)))
-        self.widget = None
-        self.value = None
 
     # build the control for a value (a value the kind can't show falls back to a number box)
     def build(self, v):
@@ -126,11 +134,14 @@ class Row(tk.Frame):
         if v != self.value or self.widget is None:
             self.value = v
             self.stale = True                # the control is behind its value
-            if self.page == getattr(self.app, "page", None) or self.widget is None:
-                self.catch_up()              # else it's moved when its page is shown
+            if self.page == getattr(self.app, "page", None):
+                self.catch_up()              # else it's built or moved when its page is shown
         self.mark()
 
     def catch_up(self):
+        if not self.ui:
+            self.ensure_ui()
+            self.mark()
         if getattr(self, "stale", True):
             self.stale = False
             if not self.show(self.value):
@@ -181,7 +192,7 @@ class Row(tk.Frame):
             self.app.changed()
 
     def est_text(self, text, color=MUTED):
-        if (text, color) != getattr(self, "_est", None):
+        if self.ui and (text, color) != getattr(self, "_est", None):
             self._est = (text, color)
             self.est.configure(text=text, fg=color)
 
@@ -202,7 +213,7 @@ class Row(tk.Frame):
         base = self.app.base["settings"].get(self.key)
         diff = base is not None and str(base) != self.value
         state = (f"changed (preset {base})" if diff else "", diff)
-        if state != getattr(self, "_marked", None):          # configure only on a change: it redraws, and is slow
+        if self.ui and state != getattr(self, "_marked", None):   # configure only on a change: it redraws, and is slow
             self._marked = state
             self.dot.configure(text=state[0])
             self.reset.configure(text="↺" if diff else "")
@@ -251,6 +262,7 @@ class App(ctk.CTk):
         if msg:
             self.log(msg)
         self.after(200, self.poll)
+        self.after(1500, self.warm_up)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
 
     # ---------- scenes ----------
@@ -414,7 +426,7 @@ class App(ctk.CTk):
             sf = ctk.CTkScrollableFrame(self.tabs, fg_color="transparent", scrollbar_button_color=LINE,
                                         scrollbar_button_hover_color=DIM)
             sf.grid_columnconfigure(0, weight=1)
-            sf.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)     # all stacked; the shown one is raised
+            # all share one cell; each is put in it the first time it's shown, then just raised
             self.pages[g] = sf
         # Main: the settings that matter most, under small headings (rows are placed by fill())
         for i, item in enumerate(options.MAIN_LAYOUT):
@@ -532,6 +544,24 @@ class App(ctk.CTk):
         if hasattr(self, "est_total"):
             self.load_estimator()
 
+    def warm_up(self):
+        """While the window sits idle, build the hidden pages a couple of rows at a time, so opening a
+        page later is instant and nothing ever blocks for long."""
+        cold = [r for r in self.rows.values() if not r.ui]
+        if not cold:
+            self.update_estimates()
+            return
+        page = self.pages[cold[0].page]
+        if not page._parent_frame.winfo_manager():
+            page.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+            page._parent_frame.lower()               # under the page being looked at
+        for r in cold[:2]:
+            if r.page != cold[0].page:
+                break
+            r.catch_up()
+        self.update_idletasks()        # draw these now: left to pile up, the drawing came due all at once
+        self.after(20, self.warm_up)
+
     def show_view(self, view):
         if view == "Main":
             self.adv_bar.pack_forget()
@@ -553,10 +583,17 @@ class App(ctk.CTk):
         # Every page sits in the same grid cell; raising one doesn't resize anything (a resize redraws every
         # control). Controls on hidden pages catch up with their values only when their page is shown.
         self.page = g
+        fresh = False
         for r in self.rows.values():
             if r.page == g:
+                fresh |= not r.ui
                 r.catch_up()
-        self.pages[g]._parent_frame.tkraise()
+        if fresh:
+            self.update_estimates()
+        pf = self.pages[g]._parent_frame
+        if not pf.winfo_manager():
+            self.pages[g].grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+        pf.tkraise()
 
     def section(self, parent, text):
         ctk.CTkLabel(parent, text=text, font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=24, pady=(22, 6))
