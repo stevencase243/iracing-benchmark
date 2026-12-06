@@ -18,3 +18,4 @@ screenshots/
 # personal Apps Script link (clasp); each maintainer has their own
 leaderboard/gas/.clasp.json
 .clasprc.json
+release/

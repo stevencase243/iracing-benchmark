@@ -2,13 +2,18 @@
 
 Plays a standard iRacing replay (a "scene", like the tests in 3DMark) on your PC and measures fps, so results can be compared between PCs on a public leaderboard. Two Daytona night scenes (rain and dry, 60 cars) come with it; new scenes appear in the app as they're added.
 
-## Using it
-1. Unzip the package anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`. The two Daytona replays are inside, and the app copies them into `Documents\iRacing\replay` the first time you use them. Replays for newer scenes are downloaded when you first run them.
-2. Start `iRacingBenchmark.exe` and click Yes when Windows asks for administrator rights (needed to measure frame times). Pick a scene, a preset (Low, Medium, High or Highest; Medium is the tuned race setup) and a screen mode. The **standard** screen tests (1080p 16:9, 1440p 16:9, 1440p 21:9, 1440p 32:9, triples 1080p and triples 1440p) use the same window size, number of screens and view angle on every PC, which is the fair way to compare PCs; each has its own leaderboard. Pick the one that matches your setup (it has to fit on your screens). **My own screens** uses your own setup and view angle and is listed separately. Either way your own display settings are put back afterwards. You can also change any graphics option: changed options are highlighted, and the run is listed as Custom.
-3. Click **Run benchmark**. A small overlay stays on top of iRacing with what to do next, the test's progress and live fps, CPU, GPU, memory and temperatures (CPU temperature needs PawnIO, the free signed driver that FanControl and LibreHardwareMonitor install from https://pawnio.eu, or HWiNFO with Shared Memory Support on). The app opens iRacing for you if it isn't running; go to **Replays** and click **Launch** on the scene's replay (the overlay tells you which). Each scene has its own leaderboard. The program takes over from there: a 30 s warm-up, then 3 measured passes of 45 s. That's about 5 minutes including loading.
-4. When it's done, click **Submit to leaderboard** if you want to share the result.
+**Download:** get `iRacingBenchmark.zip` from the [latest release](../../releases/latest). It holds the app and both replays. They aren't in the code itself because the replays are 225 MB and 317 MB, over GitHub's 100 MB limit for files in a repository, so they ship in the release instead.
 
-Your own iRacing settings are copied to `%LOCALAPPDATA%\irbench\backups` before each run and put back afterwards, including when you press Stop. If the program ever closes mid-run, they're restored the next time it starts.
+**Leaderboard:** [iRacing Benchmark leaderboard](https://script.google.com/macros/s/AKfycbxX83Roub5AEzdaUwTOd0lYsK1m1giKzUCViKhPf4UFwCi1FR4w_EOtkbaSRqiD81_Eaw/exec). The headline tests are Triples 1440p and Ultrawide 1440p.
+
+## Using it
+1. Unzip `iRacingBenchmark.zip` anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`. The two Daytona replays are inside, and the app copies them into `Documents\iRacing\replay` the first time you use them. Replays for newer scenes are downloaded when you first run them.
+2. Start `iRacingBenchmark.exe` and click Yes when Windows asks for administrator rights (needed to measure frame times). It opens on your last result and its settings, with the screen test that matches your own setup already picked. Pick a scene, a preset (Low, Medium, High or Highest; Medium is the tuned race setup) and a screen test. The **standard** screen tests (1080p 16:9, 1440p 16:9, 1440p 21:9, 1440p 32:9, triples 1080p and triples 1440p) use the same window size, number of screens and view angle on every PC, which is the fair way to compare PCs; each has its own leaderboard. Pick the one that matches your setup (it has to fit on your screens). **My own screens** uses your own setup and view angle and is listed separately. Either way your own display settings are put back afterwards. The main page shows the settings that change fps the most; **Advanced** has all the others. You can change any of them: changed options are highlighted, and the run is listed as Custom. After a run, each changed setting shows its estimated fps gain or loss.
+3. Click **Run benchmark**. A small overlay stays on top of iRacing with what to do next, the test's progress and live fps, CPU, GPU, memory and temperatures (CPU temperature needs PawnIO, the free signed driver that FanControl and LibreHardwareMonitor install from https://pawnio.eu, or HWiNFO with Shared Memory Support on). The app opens iRacing for you if it isn't running; go to **Replays** and click **Launch** on the scene's replay (the overlay tells you which). Each scene has its own leaderboard. The program takes over from there: a 30 s warm-up, then 3 measured passes of 45 s. That's about 5 minutes including loading.
+4. When it's done, click **Submit to leaderboard** if you want to share the result. **History** lists all your runs.
+5. Optional: type an fps goal and click **Recommend settings** for the changes that should reach it. **Change my iRacing settings** applies them to your own iRacing after showing every change (before → after). It only touches graphics detail (never your screens, resolution, view angle, wheel or mirrors), backs the file up first, and **Undo** puts it back.
+
+Your own iRacing settings (`rendererDX11Monitor.ini`, and `app.ini`, which holds your view angle) are copied to `%LOCALAPPDATA%\irbench\backups` before each run and put back afterwards, including when you press Stop, and the app checks they match the backup byte for byte. If the program ever closes mid-run, they're restored the next time it starts. The first time it runs it also keeps `ORIGINAL_` copies there that are never overwritten.
 
 ## What it measures and sends
 - Average fps, 1% and 0.1% lows, and CPU and GPU time per frame (via PresentMon), for each pass. The score is the middle of the 3 passes.
@@ -20,10 +25,10 @@ Your own iRacing settings are copied to `%LOCALAPPDATA%\irbench\backups` before 
 It never sends your Windows user name, PC name, file paths or serial numbers. Results are also saved on your PC in `%LOCALAPPDATA%\irbench\results`.
 
 ## Command line (for testing)
-`python -m irbench --preset race|low|high [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--nick NAME]`
+`python -m irbench --preset low|medium|high|highest [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--nick NAME]`
 
 ## Building
-`bash build.sh` (PyInstaller, one-file, asks for administrator rights; see the script for the exact options).
+`bash build.sh` (PyInstaller, one folder: the exe plus `_internal`, asks for administrator rights; see the script for the exact options). It puts the app, README and replays in `package/iRacingBenchmark/` and zips it. Publish the zip as a GitHub release: `gh release create vX.Y.Z package/iRacingBenchmark.zip`.
 
 ## Adding a scene (leaderboard owner)
 Launch the replay in iRacing, pick the camera car and pause at the start point, then run
