@@ -22,7 +22,7 @@ from pathlib import Path
 from . import bundle, frames, irsdk, presets, scenes, sysinfo, sysmon
 from .inifile import Ini, default_path
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -244,7 +244,8 @@ class Run:
     # ---------- steps ----------
     def backup_and_apply(self):
         if not self.ini_path.exists():
-            raise BenchError(f"Couldn't find iRacing's graphics settings at {self.ini_path}")
+            raise BenchError(f"Couldn't find iRacing's graphics settings at {self.ini_path}. "
+                             "Press Run benchmark again to pick your iRacing folder.")
         if self.standard and not standard_fits(self.standard):
             raise BenchError(f"The {STANDARDS[self.standard][0]} test doesn't fit on your screens. "
                              "Pick a smaller standard or My own screens.")

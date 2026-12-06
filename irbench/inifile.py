@@ -3,6 +3,7 @@
 iRacing uses [Graphics Options] when driving and [Replay Graphics] when watching a replay, so
 benchmark settings are written to both. Only keys that already exist are changed.
 """
+import os
 import re
 from pathlib import Path
 
@@ -15,8 +16,84 @@ SKIP_KEYS = {"UIScale", "Version", "AutoCfgCompleted"}
 FORCED = {USER: {"reduceFramerate_WhenFocusLost": "0"}}
 
 
+INI_NAME = "rendererDX11Monitor.ini"
+_CHOSEN = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "irbench" / "iracing_folder.txt"
+
+
+def _known_documents():
+    """The Documents folder as Windows (and iRacing) sees it, which follows OneDrive or a moved folder."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+        docs = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
+        out = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(docs), 0, None, ctypes.byref(out)) == 0:
+            path = out.value
+            ctypes.windll.ole32.CoTaskMemFree(out)
+            return Path(path)
+    except Exception:
+        pass
+    return None
+
+
+def _candidates():
+    home = Path.home()
+    out = [_known_documents(), home / "Documents"]
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        if os.environ.get(var):
+            out.append(Path(os.environ[var]) / "Documents")
+    out += sorted(home.glob("OneDrive*/Documents"))
+    seen, uniq = set(), []
+    for d in out:
+        if d and str(d).lower() not in seen:
+            seen.add(str(d).lower())
+            uniq.append(d / "iRacing")
+    return uniq
+
+
+def chosen_folder():
+    """The iRacing folder the person picked by hand, if any."""
+    try:
+        d = Path(_CHOSEN.read_text(encoding="utf-8").strip())
+        return d if (d / INI_NAME).exists() else None
+    except OSError:
+        return None
+
+
+def choose_folder(folder):
+    """Remember a hand-picked iRacing folder (the one holding rendererDX11Monitor.ini)."""
+    folder = Path(folder)
+    if not (folder / INI_NAME).exists():
+        raise FileNotFoundError(f"There's no {INI_NAME} in {folder}")
+    _CHOSEN.parent.mkdir(parents=True, exist_ok=True)
+    _CHOSEN.write_text(str(folder), encoding="utf-8")
+
+
+def iracing_folder():
+    """iRacing's folder in Documents: a hand-picked one first, then wherever Windows says Documents is
+    (OneDrive included), then the usual places."""
+    picked = chosen_folder()
+    if picked:
+        return picked
+    cands = _candidates()
+    for d in cands:
+        if (d / INI_NAME).exists():
+            return d
+    for d in cands:
+        if d.is_dir():
+            return d
+    return cands[0]
+
+
+def found():
+    return (iracing_folder() / INI_NAME).exists()
+
+
 def default_path():
-    return Path.home() / "Documents" / "iRacing" / "rendererDX11Monitor.ini"
+    return iracing_folder() / INI_NAME
 
 
 class Ini:

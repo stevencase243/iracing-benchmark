@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
 
-from . import engine, estimate, options, presets, scenes, upload
+from . import engine, estimate, inifile, options, presets, scenes, upload
 from . import cputemp
 from .overlay import Overlay
 
@@ -263,6 +263,7 @@ class App(ctk.CTk):
             self.log(msg)
         self.after(200, self.poll)
         self.after(1500, self.warm_up)
+        self.after(400, self.check_iracing_folder)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
 
     # ---------- scenes ----------
@@ -727,7 +728,55 @@ class App(ctk.CTk):
         self.logbox.see("end")
         self.logbox.configure(state="disabled")
 
+    # ---------- iRacing folder ----------
+    def check_iracing_folder(self):
+        """Make sure we know where iRacing keeps its settings. Usually found by itself (OneDrive included);
+        otherwise ask once and remember the answer. Returns True when the folder is known."""
+        if inifile.found():
+            return True
+        messagebox.showinfo("Find your iRacing folder",
+                            "Couldn't find iRacing's settings (rendererDX11Monitor.ini) in your Documents folder.\n\n"
+                            "Pick the iRacing folder that holds it. It's usually Documents\\iRacing, which can be "
+                            "inside OneDrive. Start iRacing once first if it has never run on this PC.", parent=self)
+        while True:
+            d = filedialog.askdirectory(parent=self, title="Pick your iRacing folder (the one with rendererDX11Monitor.ini)",
+                                        initialdir=str(inifile.iracing_folder().parent))
+            if not d:
+                self.log("iRacing folder not set. Pick it when you press Run benchmark.")
+                return False
+            d = Path(d)
+            if not (d / inifile.INI_NAME).exists() and (d / "iRacing" / inifile.INI_NAME).exists():
+                d = d / "iRacing"
+            try:
+                inifile.choose_folder(d)
+                break
+            except FileNotFoundError:
+                if not messagebox.askretrycancel("Not that one", f"There's no {inifile.INI_NAME} in\n{d}\n\nPick "
+                                                 "the iRacing folder inside Documents.", parent=self):
+                    return False
+        self.log(f"Using iRacing folder: {d}")
+        self.folder_changed()
+        return True
+
+    def folder_changed(self):
+        """Re-read everything that came from iRacing's settings after the folder was picked."""
+        try:
+            self.descr = {k: c for k, (v, c) in inifile.Ini(inifile.default_path()).options().items()}
+        except OSError:
+            pass
+        short, self.OWN_LONG = engine.own_screens()
+        self.MODES = {k: v for k, v in type(self).MODES.items() if v != "mine"}
+        self.MODES[f"My own screens ({short})" if short else "My own screens"] = "mine"
+        self.mode_menu.configure(values=list(self.MODES))
+        own = engine.screen_setup()
+        mode = next((lbl for lbl, k in self.MODES.items() if k == own), None)             if own and engine.standard_fits(own) else None
+        mode = mode or self.DEFAULT_MODE
+        self.mode_menu.set(mode)
+        self.mode_changed(mode)
+
     def start(self):
+        if not self.check_iracing_folder():
+            return
         self.result = None
         self.submit_btn.configure(state="disabled")
         self.fps.configure(text="–")

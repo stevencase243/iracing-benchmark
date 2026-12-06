@@ -137,7 +137,8 @@ def package_folder():
 
 
 def folder():
-    return Path.home() / "Documents" / "iRacing" / "replay"
+    from .inifile import iracing_folder
+    return iracing_folder() / "replay"
 
 
 def present(scene):

@@ -15,6 +15,8 @@ Plays a standard iRacing replay (a "scene", like the tests in 3DMark) on your PC
 
 Your own iRacing settings (`rendererDX11Monitor.ini`, and `app.ini`, which holds your view angle) are copied to `%LOCALAPPDATA%\irbench\backups` before each run and put back afterwards, including when you press Stop, and the app checks they match the backup byte for byte. If the program ever closes mid-run, they're restored the next time it starts. The first time it runs it also keeps `ORIGINAL_` copies there that are never overwritten.
 
+The app finds your iRacing folder wherever Windows keeps Documents, including when OneDrive has moved it (for example `C:\Users\you\OneDrive\Documents\iRacing`). If it still can't find it, it asks you to pick the folder once and remembers it.
+
 ## What it measures and sends
 - Average fps, 1% and 0.1% lows, and CPU and GPU time per frame (via PresentMon), for each pass. The score is the middle of the 3 passes.
 - During the run: CPU clocks and load, iRacing's main-thread load, GPU clock, power, load, temperature and video memory.
