@@ -15,16 +15,30 @@ const COLS = ['Received', 'Nickname', 'Preset', 'Avg fps', '1% low', '0.1% low',
               'CPU', 'GPU', 'GPU driver', 'RAM', 'Resolution', 'Monitors', 'Windows', 'iRacing', 'App',
               'Replay', 'Hidden', 'Fingerprint', 'JSON', 'Test mode'];
 // Leaderboard boards by screen test. The standards are the app's fixed tests (same window, screens and view
-// angle on every PC); everything run on people's own screens goes under "Own screens".
+// angle on every PC). A run on someone's own screens goes on a board named after the setup it really ran on,
+// such as "7680×1440 · 3 screens", so runs on the same resolution and screen count are ranked together.
 const STANDARD_LABELS = {'1080p': 'Standard 1080p', '1440p': 'Standard 1440p', '1440p-21x9': 'Standard 1440p 21:9',
   '1440p-32x9': 'Standard 1440p 32:9', 'triples-1080p': 'Standard triples 1080p', 'triples-1440p': 'Standard triples 1440p'};
 
+/** The name of an own-screens setup: "7680×1440 · 3 screens". */
+function setup_(resolution, monitors) {
+  const m = String(resolution || '').match(/(\d+)\D+(\d+)/);
+  if (!m) return 'Own screens';
+  const n = Number(monitors) > 1 ? Math.round(Number(monitors)) : 1;
+  return m[1] + '×' + m[2] + ' · ' + n + (n > 1 ? ' screens' : ' screen');
+}
+
 /** Which board a run belongs to. Test mode is "standard:<key>", "standard" (the first 1080p test) or "mine". */
-function screen_(mode) {
+function screen_(mode, resolution, monitors) {
   mode = String(mode || '');
   if (mode === 'standard') return STANDARD_LABELS['1080p'];
-  if (mode.indexOf('standard:') === 0) return STANDARD_LABELS[mode.slice(9)] || 'Own screens';
-  return 'Own screens';
+  if (mode.indexOf('standard:') === 0 && STANDARD_LABELS[mode.slice(9)]) return STANDARD_LABELS[mode.slice(9)];
+  return setup_(resolution, monitors);
+}
+
+function isOwn_(mode) {
+  mode = String(mode || '');
+  return !(mode === 'standard' || (mode.indexOf('standard:') === 0 && STANDARD_LABELS[mode.slice(9)]));
 }
 
 function sheet_() {
@@ -115,7 +129,7 @@ function doPost(e) {
       sys.ram ? sys.ram.total_gb + ' GB ' + sys.ram.speed_mts + ' MT/s' : '',
       d.width + 'x' + d.height, d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
       r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode]);
-    const scr = screen_(mode);
+    const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
     const rows = results_().filter(x => x.preset === (r.preset === 'Race' ? 'Medium' : r.preset) && x.replay === r.replay && x.screen === scr);
     const rank = rows.findIndex(x => x.fingerprint === fp) + 1;
     return json_({ok: true, rank: rank, of: rows.length});
@@ -137,7 +151,8 @@ function results_() {
     low01: row[c('0.1% low')], cpu_ms: row[c('CPU ms')], gpu_ms: row[c('GPU ms')], cpu: row[c('CPU')],
     gpu: row[c('GPU')], driver: row[c('GPU driver')], ram: row[c('RAM')], resolution: row[c('Resolution')],
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
-    replay: row[c('Replay')], screen: screen_(row[c('Test mode')]),
+    replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
+    own: isOwn_(row[c('Test mode')]),
     fingerprint: row[c('Fingerprint')], json: row[c('JSON')]
   })).sort((a, b) => b.avg - a.avg);
 }
