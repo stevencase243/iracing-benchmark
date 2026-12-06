@@ -292,9 +292,9 @@ class App(ctk.CTk):
         self.grid_rowconfigure(0, weight=1)
 
         # sidebar
-        side = ctk.CTkFrame(self, fg_color=SIDE, corner_radius=0, width=270)
+        side = ctk.CTkFrame(self, fg_color=SIDE, corner_radius=0, width=320)
         side.grid(row=0, column=0, sticky="ns")
-        side.grid_propagate(False)
+        side.pack_propagate(False)      # fixed width: its contents must not resize it
         head = ctk.CTkFrame(side, fg_color="transparent")
         head.pack(fill="x", padx=22, pady=(26, 6))
         logo = Image.open(ASSETS / "logo_badge.png")
@@ -395,9 +395,9 @@ class App(ctk.CTk):
         self.show_view("Main")
 
         # run panel
-        right = ctk.CTkFrame(self, fg_color=CARD, corner_radius=14, width=360)
+        right = ctk.CTkFrame(self, fg_color=CARD, corner_radius=14, width=330)
         right.grid(row=0, column=2, sticky="ns", padx=(0, 16), pady=16)
-        right.grid_propagate(False)
+        right.pack_propagate(False)     # fixed width, so changing the screen option never moves the layout
         ctk.CTkLabel(right, text="Run", font=font(22, "bold"), text_color=TEXT).pack(anchor="w", padx=20, pady=(18, 0))
         ctk.CTkLabel(right, text="Pick a scene, then launch its replay in iRacing\nwhen asked. About 5 minutes.",
                      font=font(12), text_color=MUTED, justify="left").pack(anchor="w", padx=20)
@@ -405,7 +405,8 @@ class App(ctk.CTk):
         self.mode_menu = ctk.CTkOptionMenu(right, values=list(self.MODES), font=font(13, "bold"), height=34,
                                            dropdown_font=font(13), fg_color=CARD2, button_color=BLUE,
                                            button_hover_color="#3d7fe8", text_color=TEXT, dropdown_fg_color=CARD2,
-                                           dropdown_hover_color=LINE, command=self.mode_changed)
+                                           dropdown_hover_color=LINE, command=self.mode_changed,
+                                           dynamic_resizing=False)
         own = engine.screen_setup()
         start_mode = next((lbl for lbl, k in self.MODES.items() if k == own), None) \
             if own and engine.standard_fits(own) else None
@@ -417,7 +418,7 @@ class App(ctk.CTk):
         note_box.pack(fill="x", padx=20, pady=(4, 0))
         note_box.pack_propagate(False)
         self.mode_note = ctk.CTkLabel(note_box, text="", font=font(11), text_color=MUTED, justify="left", anchor="nw",
-                                      wraplength=250)
+                                      wraplength=280)
         self.mode_note.pack(fill="both", expand=True)
         self.mode_changed(start_mode)
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
