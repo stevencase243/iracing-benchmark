@@ -181,5 +181,6 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.scenes) return json_({scenes: scenes_()});
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('iRacing Benchmark leaderboard')
+    .setFaviconUrl('https://raw.githubusercontent.com/stevencase243/iracing-benchmark/main/irbench/assets/icon_256.png')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
