@@ -59,7 +59,7 @@
   "MaxCarsToDraw": "20",
   "HideCockpitObstructions": "3",
   "DriverHands": "0",
-  "SteeringWheel": "0",
+  "SteeringWheel": "1",
   "EnableTireMarks": "1",
   "EnableHDR": "1",
   "ResolutionScaling": "0",
