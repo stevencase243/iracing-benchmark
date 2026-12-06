@@ -262,8 +262,22 @@ class App(ctk.CTk):
                 w.bind("<Button-1>", lambda e, sc=sc: self.pick_scene(sc))
                 w.configure(cursor="hand2")
             self.tiles[sc["id"]] = tile
+        self.after(50, self.fit_strip)
         self.scene_note.configure(text=f"{self.scene['track']} · {self.scene['time']} · {self.scene['weather']}"
                                        + (f" · {self.scene['cars']} cars" if self.scene.get("cars") else ""))
+
+    def fit_strip(self):
+        """Show the scene strip's scroll bar only when the tiles don't all fit."""
+        strip = self.scene_strip
+        need = strip.winfo_reqwidth()
+        have = strip._parent_canvas.winfo_width()
+        bar = strip._scrollbar
+        if need > have > 1:
+            if not bar.winfo_ismapped():
+                bar.grid()
+        elif bar.winfo_ismapped():
+            bar.grid_remove()
+            strip._parent_canvas.xview_moveto(0)
 
     def pick_scene(self, sc):
         if self.run_obj:
@@ -331,9 +345,10 @@ class App(ctk.CTk):
         ctk.CTkLabel(sh, text="Scene", font=font(22, "bold"), text_color=TEXT).pack(side="left")
         self.scene_note = ctk.CTkLabel(sh, text="", font=font(12), text_color=MUTED)
         self.scene_note.pack(side="left", padx=(12, 0), pady=(6, 0))
-        self.scene_strip = ctk.CTkScrollableFrame(mid, orientation="horizontal", height=160, fg_color="transparent",
+        self.scene_strip = ctk.CTkScrollableFrame(mid, orientation="horizontal", height=172, fg_color="transparent",
                                                   scrollbar_button_color=LINE, scrollbar_button_hover_color=DIM)
         self.scene_strip.pack(fill="x", pady=(6, 10))
+        self.scene_strip._parent_canvas.bind("<Configure>", lambda e: self.after_idle(self.fit_strip), add="+")
         self.draw_scenes()
         gh = ctk.CTkFrame(mid, fg_color="transparent")
         gh.pack(fill="x")
