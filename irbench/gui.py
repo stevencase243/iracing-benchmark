@@ -469,14 +469,14 @@ class App(ctk.CTk):
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.start)
         self.run_btn.pack(fill="x", padx=20, pady=(14, 0))
-        self.stop_btn = ctk.CTkButton(right, text=f"Stop   ({STOP_KEY} works in iRacing too)", height=32, font=font(13), fg_color=CARD2, hover_color=LINE,
+        self.stop_btn = ctk.CTkButton(right, text=f"Stop   ·   {STOP_KEY} in iRacing", height=32, font=font(13), fg_color=CARD2, hover_color=LINE,
                                       text_color=TEXT, state="disabled", command=self.stop)
         self.stop_btn.pack(fill="x", padx=20, pady=(8, 0))
         self.overlay_var = tk.BooleanVar(value=True)
         ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
                       font=font(12), text_color=MUTED, progress_color=ACCENT, switch_width=36, switch_height=18
                       ).pack(anchor="w", padx=20, pady=(10, 0))
-        status_box = ctk.CTkFrame(right, fg_color="transparent", height=40)
+        status_box = ctk.CTkFrame(right, fg_color="transparent", height=58)   # room for 3 lines
         status_box.pack(fill="x", padx=20, pady=(14, 4))
         status_box.pack_propagate(False)
         self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(13, "bold"), text_color=TEXT, wraplength=260,
@@ -622,7 +622,7 @@ class App(ctk.CTk):
         self.base = base or presets.load("medium")
         self.preset_seg.set(self.base["name"])
         self.fill({**self.base["settings"], **{k: str(v) for k, v in r.get("settings", {}).items()}})
-        self.status.configure(text=("Your last run. " if startup else "") + "Its settings are loaded.")
+        self.set_status(("Your last run. " if startup else "") + "Its settings are loaded.")
         self.run_info.configure(text=f"{run_when(r)}  ·  {run_title(r, self.scenes)}")
         self.run_info.grid(pady=(0, 10))
         self.load_estimator()
@@ -716,12 +716,19 @@ class App(ctk.CTk):
 
     # ---------- run ----------
     STAGES = [("Collecting PC info", .03, "Getting ready..."), ("settings applied", .06, None),
-              ("Open iRacing", .08, "Waiting for you: open iRacing, go to Replays and click Launch on a benchmark replay."),
+              ("Open iRacing", .08, "Waiting for you: in iRacing, go to Replays and click Launch on the benchmark replay."),
               ("Replay is loading", .12, "Replay is loading in iRacing. Hands off from here."),
               ("replay loaded", .2, "Replay loaded. Taking over..."), ("Warm-up", .25, "Warm-up pass (30 s)"),
               ("Measured pass 1", .4, "Measuring: pass 1 of 3"), ("Measured pass 2", .6, "Measuring: pass 2 of 3"),
               ("Measured pass 3", .8, "Measuring: pass 3 of 3"), ("Closing", .92, "Closing iRacing and putting your settings back..."),
               ("Done:", 1.0, "Done.")]
+
+    def set_status(self, text):
+        """The line above the progress bar: at most 3 lines (about 100 characters); the full text is in the log."""
+        text = str(text)
+        if len(text) > 100:
+            text = text[:97].rsplit(" ", 1)[0] + "... (see log)"
+        self.status.configure(text=text)
 
     def log(self, msg):
         self.logbox.configure(state="normal")
@@ -812,7 +819,7 @@ class App(ctk.CTk):
     def stop(self):
         if self.run_obj and not self.run_obj.stop_flag.is_set():
             self.run_obj.stop_flag.set()
-            self.status.configure(text="Stopping and putting your settings back...")
+            self.set_status("Stopping and putting your settings back...")
             self.stop_btn.configure(state="disabled")
             self.q.put({"msg": "Stopping. Closing iRacing and putting your settings back...", "stopping": True})
 
@@ -837,9 +844,9 @@ class App(ctk.CTk):
                         if needle in s["msg"]:
                             self.bar.set(p)
                             if text:
-                                self.status.configure(text=text)
+                                self.set_status(text)
                     if s["msg"].startswith(("Problem", "Stopped")):
-                        self.status.configure(text=s["msg"])
+                        self.set_status(s["msg"])
                 if "result" in s:
                     self.result = s["result"]
                     sc = self.result["score"]
@@ -848,7 +855,7 @@ class App(ctk.CTk):
                     self.run_info.configure(text=f"Just now  ·  {run_title(self.result, self.scenes)}")
                     self.run_info.grid(pady=(0, 10))
                     self.bar.set(1)
-                    self.status.configure(text="Done. Submit your result if you'd like to share it.")
+                    self.set_status("Done. Submit your result if you'd like to share it.")
                     self.submit_btn.configure(state="normal")
                     self.load_estimator()
                 if "result" in s or s.get("end"):
@@ -909,7 +916,7 @@ class App(ctk.CTk):
             messagebox.showerror("Not changed", str(e))
             return False
         self.log(f"Changed {len(changes)} of your iRacing settings. Backup: {backup}")
-        self.status.configure(text="Your iRacing settings were changed. Undo is below.")
+        self.set_status("Your iRacing settings were changed. Undo is below.")
         self.show_undo()
         return True
 
@@ -933,7 +940,7 @@ class App(ctk.CTk):
             messagebox.showerror("Not undone", str(e))
             return
         self.log("Your iRacing settings are back as they were before the change.")
-        self.status.configure(text="Your settings are back as they were.")
+        self.set_status("Your settings are back as they were.")
         self.show_undo()
 
     def open_results(self):
@@ -950,7 +957,7 @@ class App(ctk.CTk):
             self.result["nickname"] = self.nick.get().strip()
         ok, msg = upload.submit(self.result)
         self.log(msg)
-        self.status.configure(text=msg)
+        self.set_status(msg)
         if ok:
             self.submit_btn.configure(state="disabled", text="Submitted ✓")
 
