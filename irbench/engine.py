@@ -503,3 +503,22 @@ def undo_own():
     put_back([(m["backup"], m["ini"])])
     LAST_CHANGE.unlink()
     return m
+
+
+def own_screens(ini_path=None):
+    """(short label, longer note) describing the user's own screen setup, e.g. ('7680x1440, 3 screens', ...)."""
+    ini_path = Path(ini_path or default_path())
+    try:
+        d = Ini(ini_path).display()
+    except OSError:
+        return "", ""
+    fov = ""
+    try:
+        v = Ini(ini_path.parent / "app.ini").section("View").get("drivingCamFOV", ("",))[0]
+        fov = f"{float(v):.0f}° view" if v else ""
+    except (OSError, ValueError):
+        pass
+    n = d["monitors"]
+    short = f"{d['width']}x{d['height']}" + (f", {n} screens" if n > 1 else "")
+    long = ", ".join(x for x in (short, "fullscreen" if d["fullscreen"] else "windowed", fov) if x)
+    return short, long

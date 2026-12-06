@@ -427,13 +427,15 @@ class App(ctk.CTk):
 
     # screen tests: the standards (same window, screens and view angle on every PC) and the user's own setup
     MODES = {f"Standard {v[0]}": k for k, v in engine.STANDARDS.items()}
-    MODES["My own screens"] = "mine"
+    OWN_SHORT, OWN_LONG = engine.own_screens()
+    MODES[f"My own screens ({OWN_SHORT})" if OWN_SHORT else "My own screens"] = "mine"
     DEFAULT_MODE = "Standard 1080p 16:9"
 
     def mode_changed(self, label):
         key = self.MODES[label]
         if key == "mine":
-            note = "Your own resolution, screens and view angle. Listed on the leaderboard under Own screens."
+            note = (f"Your own setup as it is: {self.OWN_LONG}. " if self.OWN_LONG else "Your own resolution, screens "
+                    "and view angle. ") + "Listed on the leaderboard under Own screens."
         else:
             _, w, h, n, fov = engine.STANDARDS[key]
             note = (f"{w}x{h} window{' over 3 screens' if n == 3 else ''}, {fov}° view, the same on every PC. "
