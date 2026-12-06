@@ -150,6 +150,51 @@ def _alive(pid):
     return code.value == 259                                           # STILL_ACTIVE
 
 
+def _same(a, b):
+    try:
+        return Path(a).read_bytes() == Path(b).read_bytes()
+    except OSError:
+        return False
+
+
+def put_back(pairs, say=None):
+    """Copy each backup over its live file and check the bytes match. iRacing can write its files a moment
+    after it closes, so this checks again a few seconds later and copies again if anything changed.
+    pairs: [(backup, live)]. Raises BenchError if a file still differs."""
+    for attempt in range(4):
+        for b, live in pairs:
+            if not _same(b, live):
+                shutil.copy2(b, live)
+        time.sleep(3 if attempt < 3 else 0)
+        bad = [live for b, live in pairs if not _same(b, live)]
+        if not bad:
+            return
+    raise BenchError("Couldn't put back " + ", ".join(str(x) for x in bad) + ". Your own copy is safe in "
+                     + str(BACKUPS) + ". Copy it back by hand with iRacing closed.")
+
+
+def keep_originals(ini_path):
+    """The first time the benchmark runs on a PC, keep a copy of the user's own iRacing files that is never
+    overwritten, so the settings they had before ever using the benchmark can always be found."""
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    for f in (Path(ini_path), Path(ini_path).parent / "app.ini"):
+        dst = BACKUPS / f"ORIGINAL_{f.name}"
+        if f.exists() and not dst.exists():
+            shutil.copy2(f, dst)
+
+
+def screen_setup(ini_path=None):
+    """The standard test that matches the user's own screens (size and screen count), or None."""
+    try:
+        d = Ini(Path(ini_path or default_path())).display()
+    except OSError:
+        return None
+    for key, (_, w, h, n, _) in STANDARDS.items():
+        if (d["width"], d["height"], d["monitors"]) == (w, h, n):
+            return key
+    return None
+
+
 def restore_pending():
     """If a previous run didn't finish, put the user's ini back. Returns a message or None."""
     if not MARKER.exists():
@@ -159,9 +204,8 @@ def restore_pending():
         return "Another benchmark window is running a test right now. Let it finish before starting one here."
     if sim_running():
         return "A previous benchmark didn't finish. Close iRacing's sim and restart this program to restore your settings."
-    shutil.copy2(m["backup"], m["ini"])
-    if m.get("app_backup"):
-        shutil.copy2(m["app_backup"], m["app_ini"])
+    pairs = [(m["backup"], m["ini"])] + ([(m["app_backup"], m["app_ini"])] if m.get("app_backup") else [])
+    put_back(pairs)
     MARKER.unlink()
     return f"Restored your iRacing settings from {m['backup']}"
 
@@ -204,12 +248,12 @@ class Run:
         if self.standard and not standard_fits(self.standard):
             raise BenchError(f"The {STANDARDS[self.standard][0]} test doesn't fit on your screens. "
                              "Pick a smaller standard or My own screens.")
-        BACKUPS.mkdir(parents=True, exist_ok=True)
+        keep_originals(self.ini_path)
         self.backup = BACKUPS / f"rendererDX11Monitor_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
         shutil.copy2(self.ini_path, self.backup)
         marker = {"ini": str(self.ini_path), "backup": str(self.backup), "pid": os.getpid()}
         self.app_ini, self.app_backup = self.ini_path.parent / "app.ini", None
-        if self.standard and self.app_ini.exists():      # the view angle lives in app.ini
+        if self.app_ini.exists():      # the view angle lives in app.ini: always kept, even for My own screens
             self.app_backup = BACKUPS / f"app_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
             shutil.copy2(self.app_ini, self.app_backup)
             marker.update(app_ini=str(self.app_ini), app_backup=str(self.app_backup))
@@ -221,7 +265,7 @@ class Run:
         missing = ini.apply(self.settings)
         self.test_display = self.user_display
         if self.standard:
-            app = Ini(self.app_ini) if self.app_backup else None
+            app = Ini(self.app_ini) if self.app_backup else None     # only standard tests change the view angle
             self.test_display = standard_display(ini, app, self.standard)
             if app is not None:
                 app.save()
@@ -235,9 +279,8 @@ class Run:
             if sim_running():
                 self.say("Closing the iRacing sim to put your settings back...")
                 close_sim()
-            shutil.copy2(self.backup, self.ini_path)
-            if self.app_backup:
-                shutil.copy2(self.app_backup, self.app_ini)
+            pairs = [(self.backup, self.ini_path)] + ([(self.app_backup, self.app_ini)] if self.app_backup else [])
+            put_back(pairs)
             MARKER.unlink()
             self.say("Your own iRacing settings are back.")
 
@@ -417,3 +460,46 @@ class Run:
         self.say(f"Done: {result['score']['avg_fps']} fps avg, {result['score']['low1_fps']} 1% low.",
                  done=True, result_file=str(out))
         return result
+
+
+# ---------- changing the user's own iRacing settings (only when they confirm it) ----------
+LAST_CHANGE = APPDATA / "last_settings_change.json"
+
+
+def change_own(changes, ini_path=None):
+    """Write {key: new value} to the user's own [Graphics Options] and nothing else: no display, screen,
+    view angle or other section is touched. Backs the file up first; undo_own() puts it back."""
+    ini_path = Path(ini_path or default_path())
+    if sim_running():
+        raise BenchError("Close the iRacing sim first. It saves its own settings when it closes and would undo this.")
+    if MARKER.exists():
+        raise BenchError("A benchmark test hasn't finished putting your settings back yet.")
+    keep_originals(ini_path)
+    backup = BACKUPS / f"before_change_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
+    shutil.copy2(ini_path, backup)
+    ini = Ini(ini_path)
+    for k, v in changes.items():
+        if not ini.set("Graphics Options", k, v):
+            raise BenchError(f"{k} isn't in your iRacing settings file. Nothing was changed.")
+    ini.save()
+    now = Ini(ini_path).section("Graphics Options")
+    bad = [k for k, v in changes.items() if now.get(k, ("",))[0] != str(v)]
+    if bad:
+        shutil.copy2(backup, ini_path)
+        raise BenchError("Couldn't write " + ", ".join(bad) + ". Nothing was changed.")
+    LAST_CHANGE.write_text(json.dumps({"ini": str(ini_path), "backup": str(backup),
+                                       "changes": {k: str(v) for k, v in changes.items()},
+                                       "time": f"{datetime.now():%Y-%m-%d %H:%M}"}))
+    return backup
+
+
+def undo_own():
+    """Put back the settings file from before the last change_own()."""
+    if not LAST_CHANGE.exists():
+        raise BenchError("There's no settings change to undo.")
+    if sim_running():
+        raise BenchError("Close the iRacing sim first.")
+    m = json.loads(LAST_CHANGE.read_text())
+    put_back([(m["backup"], m["ini"])])
+    LAST_CHANGE.unlink()
+    return m

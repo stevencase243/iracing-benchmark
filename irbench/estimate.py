@@ -135,3 +135,92 @@ def latest(scene_id=None, test_mode=None, standard=None):
             best = r
             break
     return best, fallback
+
+
+# ---------- recommendations for an fps goal ----------
+# What the recommender may change, how noticeable each step is (bigger = keep it longer), and the lowest it
+# goes. Nothing that changes what the driver sees of the car or cockpit (view angle, wheel, hands, cockpit
+# mirrors, virtual mirror, hidden pillars), no display or screen setting, and reflections stay on so
+# puddles show.
+TUNE = {
+    # key: (values low to high, weight per step, lowest allowed value)
+    "MaxCarsToDraw": ([str(n) for n in range(15, 65, 5)], 1.0, "15"),
+    "MaxCarsToDrawInMirrors": ([str(n) for n in range(8, 17, 2)], 0.6, "8"),    # more than 16 adds little
+    "DNSMEnable": (["0", "1"], 2.0, "0"),
+    "DynamicShadowMaps": (["0", "1"], 2.0, "0"),
+    "ShadowDetail": (["0", "1"], 1.0, "0"),
+    "CarDetail": (["0", "1", "2"], 1.5, "0"),
+    "ObjectDetail": (["0", "1", "2"], 1.2, "0"),
+    "GrandstandDetail": (["0", "1", "2"], 0.5, "0"),
+    "WeekendDetail": (["0", "1", "2"], 0.5, "0"),
+    "CrowdDetail": (["0", "1", "2", "3"], 0.3, "0"),
+    "PitObjectDetail": (["0", "1", "2", "3"], 0.3, "0"),
+    "FoliageDetail": (["0", "1", "2", "3"], 0.7, "0"),
+    "ShaderQuality": (["0", "1", "2", "3"], 2.0, "1"),
+    "SSAO": (["0", "1"], 1.0, "0"),
+    "SSRLevel": (["0", "1", "2"], 1.5, "1"),
+    "ParticleDetail": (["0", "1", "2"], 0.8, "0"),
+    "MirrorDetail": (["0", "1"], 0.5, "0"),
+    "HeadlightsInMirrors": (["0", "1"], 0.4, "0"),
+    "TwoPassTrees": (["0", "1"], 0.2, "0"),
+    "HeatHaze": (["0", "1"], 0.2, "0"),
+    "EnableTireMarks": (["0", "1"], 0.3, "0"),
+    "MSAASamples": (["2", "4", "8"], 1.2, "2"),      # only when MSAA is the anti-aliasing in use
+}
+
+
+def _unseen(scene):
+    """Settings the scene can't measure (day shadows at night, night shadows by day): left as they are."""
+    night = (scene or {}).get("time", "Night") == "Night"
+    return NIGHT_OFF if night else DAY_OFF
+
+
+def _moves(s, down, skip=()):
+    for k, (vals, w, low) in TUNE.items():
+        if k in skip:
+            continue
+        v = str(s.get(k, ""))
+        if k == "MSAASamples" and str(s.get("AntiAliasMethod")) != "1":
+            continue
+        if v not in vals:
+            if k in ("MaxCarsToDraw", "MaxCarsToDrawInMirrors") and v.lstrip("-").isdigit():
+                n = int(v)          # a slider value between our steps: move to the next step
+                nxt = [x for x in vals if (int(x) < n if down else int(x) > n)]
+                if nxt and (not down or int(nxt[-1]) >= int(low)):
+                    yield k, (nxt[-1] if down else nxt[0]), w
+            continue
+        i = vals.index(v) + (-1 if down else 1)
+        if 0 <= i < len(vals) and (not down or vals.index(low) <= i):
+            yield k, vals[i], w
+
+
+HEADROOM = 1.08       # when adding detail, keep the estimate this far above the goal (fps dips in a crowd)
+
+
+def recommend(est, start, goal):
+    """Settings changes from `start` (the user's own settings) that reach `goal` fps by the estimate.
+    Below the goal it gives up the least noticeable detail per fps first; above it, it adds detail that
+    keeps the goal. Returns (changes {key: (before, after)}, estimated fps before, estimated fps after)."""
+    s = {k: str(v) for k, v in start.items()}
+    f0 = f = est.fps(s)
+    for _ in range(80):
+        if f < goal * (HEADROOM if f0 >= goal * HEADROOM else 1):
+            best = None
+            for k, v, w in _moves(s, True, _unseen(est.scene)):
+                t = dict(s, **{k: v})
+                gain = est.fps(t) - f
+                if gain > 0.3 and (best is None or gain / w > best[0]):
+                    best = (gain / w, k, v)
+        else:
+            best = None
+            for k, v, w in _moves(s, False, _unseen(est.scene)):
+                t = dict(s, **{k: v})
+                cost = f - est.fps(t)
+                if est.fps(t) >= goal * HEADROOM and (best is None or w / max(cost, 0.01) > best[0]):
+                    best = (w / max(cost, 0.01), k, v)
+        if not best:
+            break
+        s[best[1]] = best[2]
+        f = est.fps(s)
+    changes = {k: (str(start.get(k)), v) for k, v in s.items() if str(start.get(k)) != v}
+    return changes, f0, f

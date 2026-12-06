@@ -310,11 +310,11 @@ class App(ctk.CTk):
         self.adv_note = ctk.CTkLabel(gh, text="", font=font(12, "bold"), text_color=ACCENT)
         self.adv_note.pack(side="right", padx=(0, 10))
         sub = ctk.CTkFrame(mid, fg_color="transparent")
-        sub.pack(fill="x", pady=(0, 6))
+        sub.pack(fill="x")
         ctk.CTkLabel(sub, text="Used only for the benchmark. Your own iRacing settings aren't touched.",
                      font=font(12), text_color=MUTED).pack(side="left")
-        self.est_total = ctk.CTkLabel(sub, text="", font=font(12, "bold"), text_color=MUTED)
-        self.est_total.pack(side="right")
+        self.est_total = ctk.CTkLabel(mid, text="", font=font(12, "bold"), text_color=MUTED, anchor="w")
+        self.est_total.pack(fill="x", pady=(0, 6))
         # Advanced: category buttons (CTkTabview's own clip bold labels on scaled displays), one page per category
         self.adv_bar = bar = ctk.CTkFrame(mid, fg_color="transparent")
         self.tab_btns = {}
@@ -355,16 +355,20 @@ class App(ctk.CTk):
                                            dropdown_font=font(13), fg_color=CARD2, button_color=BLUE,
                                            button_hover_color="#3d7fe8", text_color=TEXT, dropdown_fg_color=CARD2,
                                            dropdown_hover_color=LINE, command=self.mode_changed)
-        self.mode_menu.set(self.DEFAULT_MODE)
+        own = engine.screen_setup()
+        start_mode = next((lbl for lbl, k in self.MODES.items() if k == own), None) \
+            if own and engine.standard_fits(own) else None
+        start_mode = start_mode or self.DEFAULT_MODE
+        self.mode_menu.set(start_mode)
         self.mode_menu.pack(fill="x", padx=20)
         # fixed height, so the panel below doesn't jump when the note changes length
         note_box = ctk.CTkFrame(right, fg_color="transparent", height=46)
         note_box.pack(fill="x", padx=20, pady=(4, 0))
         note_box.pack_propagate(False)
         self.mode_note = ctk.CTkLabel(note_box, text="", font=font(11), text_color=MUTED, justify="left", anchor="nw",
-                                      wraplength=285)
+                                      wraplength=250)
         self.mode_note.pack(fill="both", expand=True)
-        self.mode_changed(self.DEFAULT_MODE)
+        self.mode_changed(start_mode)
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.start)
         self.run_btn.pack(fill="x", padx=20, pady=(14, 0))
@@ -378,7 +382,7 @@ class App(ctk.CTk):
         status_box = ctk.CTkFrame(right, fg_color="transparent", height=40)
         status_box.pack(fill="x", padx=20, pady=(14, 4))
         status_box.pack_propagate(False)
-        self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(13, "bold"), text_color=TEXT, wraplength=310,
+        self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(13, "bold"), text_color=TEXT, wraplength=260,
                                    justify="left", anchor="sw")
         self.status.pack(fill="both", expand=True)
         self.bar = ctk.CTkProgressBar(right, height=8, progress_color=ACCENT, fg_color=CARD2)
@@ -397,6 +401,23 @@ class App(ctk.CTk):
         self.submit_btn = ctk.CTkButton(right, text="Submit to leaderboard", height=38, font=font(14, "bold"),
                                         fg_color=BLUE, hover_color="#3d7fe8", state="disabled", command=self.submit)
         self.submit_btn.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(right, text="YOUR SETTINGS FOR AN FPS GOAL", font=font(11, "bold"), text_color=DIM
+                     ).pack(anchor="w", padx=20, pady=(14, 2))
+        gl = ctk.CTkFrame(right, fg_color="transparent")
+        gl.pack(fill="x", padx=20)
+        self.goal = ctk.CTkEntry(gl, width=64, height=34, justify="center", font=font(14, "bold"), fg_color=CARD2,
+                                 border_color=LINE, text_color=TEXT)
+        self.goal.insert(0, "90")
+        self.goal.pack(side="left")
+        ctk.CTkLabel(gl, text="fps", font=font(12), text_color=MUTED).pack(side="left", padx=(6, 10))
+        self.reco_btn = ctk.CTkButton(gl, text="Recommend settings", height=34, font=font(13, "bold"), fg_color=CARD2,
+                                      hover_color=LINE, text_color=TEXT, command=self.recommend)
+        self.reco_btn.pack(side="left", fill="x", expand=True)
+        self.undo_btn = ctk.CTkButton(right, text="", height=28, font=font(12), fg_color="transparent",
+                                      hover_color=CARD2, text_color=MUTED, command=self.undo_change)
+        self.undo_btn.pack(fill="x", padx=20, pady=(6, 0))
+        self.show_undo()
 
         ctk.CTkLabel(right, text="LOG", font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=20, pady=(16, 2))
         self.logbox = ctk.CTkTextbox(right, font=ctk.CTkFont(family="Consolas", size=11), fg_color=BG, text_color=MUTED,
@@ -499,7 +520,7 @@ class App(ctk.CTk):
             except (KeyError, TypeError, ZeroDivisionError):
                 self.est = None
             if self.est and not best:
-                self.est_from = " (from a run on another scene or screen)"
+                self.est_from = "  ·  from a run on another scene or screen test"
         self.update_estimates()
 
     def update_estimates(self):
@@ -513,11 +534,11 @@ class App(ctk.CTk):
             return
         fps0 = self.est.fps0
         new = self.est.fps(cur)
-        if abs(new - fps0) < 0.1:
-            text = f"Last run {fps0:.1f} fps{self.est_from}"
+        if abs(new - fps0) < 0.5:
+            text = f"Your last run: {fps0:.1f} fps. Change a setting to see its estimated effect{self.est_from}"
         else:
-            text = f"Estimated ≈ {new:.0f} fps  ·  last run {fps0:.1f}{self.est_from}"
-        self.est_total.configure(text=text, text_color=TEXT if abs(new - fps0) >= 0.1 else MUTED)
+            text = f"Estimated with these settings ≈ {new:.0f} fps  ·  last run {fps0:.1f}{self.est_from}"
+        self.est_total.configure(text=text, text_color=TEXT if abs(new - fps0) >= 0.5 else MUTED)
 
     def save_profile(self):
         PROFILES.mkdir(parents=True, exist_ok=True)
@@ -622,6 +643,80 @@ class App(ctk.CTk):
             pass
         self.after(200, self.poll)
 
+    # ---------- recommended settings for an fps goal ----------
+    def reco_estimator(self):
+        """The estimator for the user's own screens: a run on their own screens, or on the standard that
+        matches them. Otherwise the current one, with a note that it was measured on other screens."""
+        own = engine.screen_setup()
+        for mode, std in ((("standard", own),) if own else ()) + (("mine", None),):
+            best, _ = estimate.latest(self.scene["id"], mode, std)
+            best = best or estimate.latest(None, mode, std)[0]
+            if best:
+                sc = next((x for x in self.scenes if x["id"] == best.get("replay")), None) or best.get("scene")
+                return estimate.Estimator(best, sc), ""
+        return self.est, ("Measured on a different screen setup from yours, so the fps figures are only a guide. "
+                          "Run the benchmark on My own screens for better ones.")
+
+    def recommend(self):
+        try:
+            goal = float(self.goal.get())
+        except ValueError:
+            messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
+            return
+        est, warn = self.reco_estimator()
+        if est is None:
+            messagebox.showinfo("Run a benchmark first", "Run the benchmark once, then the estimates can work out "
+                                "settings for your goal.")
+            return
+        from .inifile import Ini
+        try:
+            mine = {k: v for k, (v, _c) in Ini(engine.default_path()).options().items()}
+        except OSError as e:
+            messagebox.showerror("iRacing settings", f"Couldn't read your iRacing settings: {e}")
+            return
+        changes, f0, f1 = estimate.recommend(est, mine, goal)
+        RecoWindow(self, goal, changes, f0, f1, warn)
+
+    def apply_changes(self, changes):
+        lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, a)}  >  {_shown(k, b)}" for k, (a, b) in changes.items())
+        if not messagebox.askyesno("Change your iRacing settings?",
+                                   f"These settings will be changed in your own iRacing graphics settings:\n\n{lines}\n\n"
+                                   "Nothing else changes: not your screens, resolution or view angle. A backup is made "
+                                   "first, and Undo puts it back."):
+            return False
+        try:
+            backup = engine.change_own({k: b for k, (a, b) in changes.items()})
+        except (engine.BenchError, OSError) as e:
+            messagebox.showerror("Not changed", str(e))
+            return False
+        self.log(f"Changed {len(changes)} of your iRacing settings. Backup: {backup}")
+        self.status.configure(text="Your iRacing settings were changed. Undo is below.")
+        self.show_undo()
+        return True
+
+    def show_undo(self):
+        if engine.LAST_CHANGE.exists():
+            self.undo_btn.configure(text="↺  Undo my last settings change", state="normal")
+        else:
+            self.undo_btn.configure(text="", state="disabled")
+
+    def undo_change(self):
+        if not engine.LAST_CHANGE.exists():
+            return
+        m = json.loads(engine.LAST_CHANGE.read_text())
+        lines = "\n".join(f"{options.info(k)[0]}" for k in m.get("changes", {}))
+        if not messagebox.askyesno("Undo", f"Put back your iRacing settings from before the change on {m.get('time')}?"
+                                   f"\n\nChanged then:\n{lines}"):
+            return
+        try:
+            engine.undo_own()
+        except (engine.BenchError, OSError) as e:
+            messagebox.showerror("Not undone", str(e))
+            return
+        self.log("Your iRacing settings are back as they were before the change.")
+        self.status.configure(text="Your settings are back as they were.")
+        self.show_undo()
+
     def open_results(self):
         engine.RESULTS.mkdir(parents=True, exist_ok=True)
         os.startfile(engine.RESULTS)
@@ -639,6 +734,72 @@ class App(ctk.CTk):
         self.status.configure(text=msg)
         if ok:
             self.submit_btn.configure(state="disabled", text="Submitted ✓")
+
+
+def _shown(key, v):
+    """A value as the window shows it (Low/Medium/High, On/Off)."""
+    kind = options.info(key)[2]
+    v = str(v)
+    if kind[0] == "choice" and v in kind[2]:
+        return kind[1][kind[2].index(v)]
+    if kind[0] == "switch" and v in ("0", "1"):
+        return "On" if v == "1" else "Off"
+    return v
+
+
+class RecoWindow(ctk.CTkToplevel):
+    """The recommended changes, before and after, with a button that makes them in the user's iRacing."""
+
+    def __init__(self, app, goal, changes, f0, f1, warn):
+        super().__init__(app, fg_color=BG)
+        self.app, self.changes = app, changes
+        self.title("Recommended settings")
+        self.geometry("620x640")
+        self.transient(app)
+        self.after(100, self.lift)
+        pad = dict(padx=24)
+        ctk.CTkLabel(self, text=f"Settings for {goal:.0f} fps", font=font(22, "bold"), text_color=TEXT
+                     ).pack(anchor="w", pady=(20, 0), **pad)
+        if not changes:
+            head = f"Your own settings already fit: estimated ≈ {f0:.0f} fps. Nothing to change."
+        elif f1 + 0.5 < goal:
+            head = (f"Estimated ≈ {f0:.0f} fps with your own settings, ≈ {f1:.0f} with these. That's as close as "
+                    "settings alone get (cars, screen size or the PC itself are the limit).")
+        elif f1 < f0:
+            head = f"Estimated ≈ {f0:.0f} fps with your own settings, ≈ {f1:.0f} fps with these."
+        else:
+            head = f"You have room to spare: ≈ {f0:.0f} fps now. These add detail and keep ≈ {f1:.0f} fps."
+        ctk.CTkLabel(self, text=head, font=font(13), text_color=MUTED, wraplength=560, justify="left"
+                     ).pack(anchor="w", pady=(4, 0), **pad)
+        if warn:
+            ctk.CTkLabel(self, text=warn, font=font(12, "bold"), text_color=ACCENT, wraplength=560, justify="left"
+                         ).pack(anchor="w", pady=(6, 0), **pad)
+        box = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14)
+        box.pack(fill="both", expand=True, pady=14, **pad)
+        box.grid_columnconfigure(0, weight=1)
+        for i, (k, (a, b)) in enumerate(changes.items()):
+            rough = "" if k in estimate.MEASURED else "  (rough)"
+            ctk.CTkLabel(box, text=options.info(k)[0] + rough, font=font(13, "bold"), text_color=TEXT, anchor="w"
+                         ).grid(row=i, column=0, sticky="w", padx=10, pady=4)
+            ctk.CTkLabel(box, text=_shown(k, a), font=font(13), text_color=MUTED).grid(row=i, column=1, padx=6)
+            ctk.CTkLabel(box, text="→", font=font(13), text_color=DIM).grid(row=i, column=2, padx=4)
+            ctk.CTkLabel(box, text=_shown(k, b), font=font(13, "bold"), text_color=ACCENT).grid(row=i, column=3,
+                                                                                               padx=(6, 10))
+        ctk.CTkLabel(self, text="Only graphics detail is changed. Your screens, resolution, view angle (FOV), "
+                     "cockpit mirrors, wheel and reflections stay as they are.", font=font(11), text_color=DIM,
+                     wraplength=560, justify="left").pack(anchor="w", **pad)
+        bt = ctk.CTkFrame(self, fg_color="transparent")
+        bt.pack(fill="x", pady=(10, 20), **pad)
+        ctk.CTkButton(bt, text="Close", height=38, font=font(13), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
+                      command=self.destroy).pack(side="right")
+        if changes:
+            ctk.CTkButton(bt, text="Change my iRacing settings", height=38, font=font(14, "bold"), fg_color=ACCENT,
+                          hover_color=ACCENT_HOVER, text_color="#111111", command=self.apply
+                          ).pack(side="right", padx=(0, 10))
+
+    def apply(self):
+        if self.app.apply_changes(self.changes):
+            self.destroy()
 
 
 def main():
