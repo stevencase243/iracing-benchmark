@@ -29,7 +29,7 @@ class Overlay(ctk.CTkToplevel):
         super().__init__(master, fg_color=BG)
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        self.attributes("-alpha", 0.96)
+        self.attributes("-alpha", 0.8)
         x = (self.winfo_screenwidth() - self.W) // 2
         self.geometry(f"{self.W}x{self.H}+{x}+40")
         self.durations = {"warmup": warmup, **{f"pass{i}": seconds for i in range(1, passes + 1)}}
@@ -41,6 +41,7 @@ class Overlay(ctk.CTkToplevel):
         self.build(logo_path)
         self.after(100, self._no_focus)
         self.after(500, self.tick)
+        self.after(600, self.fast_tick)
 
     def _no_focus(self):
         """Never take keyboard focus from iRacing, and stay out of the taskbar and Alt+Tab."""
@@ -114,6 +115,8 @@ class Overlay(ctk.CTkToplevel):
             title = s.get("scene") or "the benchmark replay"
             self.show(f"Open iRacing ▸ Replays ▸ click Launch on\n'{title}'",
                       "The test takes over once it loads. Hands off after that.", 0.08)
+        elif s.get("loading"):
+            self.show("Replay is loading in iRacing...", "Hands off: the test takes over once it has loaded.", 0.12)
         elif "replay loaded" in msg:
             self.show("Replay loaded. Hands off: the test is driving.", "Don't touch iRacing until it's finished.", 0.2)
             self.fps_live = True
@@ -174,20 +177,28 @@ class Overlay(ctk.CTkToplevel):
         if fps and self.stage and self.stage.startswith("pass"):
             self.fps_samples.append(fps)
         avg = sum(self.fps_samples) / len(self.fps_samples) if self.fps_samples else None
-        self.set("fps", f"{fps:.0f}" if fps else "–", ACCENT if fps else TEXT)
         self.set("avg", f"{avg:.1f}" if avg else "–")
         self.set("cpu", _pct(s["cpu"]))
         self.set("gpu", _pct(s.get("gpu_load")))
-        self.set("ram", f"{s['ram_used']:.1f}G")
+        self.set("ram", f"{s['ram_used']:.1f} GB")
         vu, vt = s.get("gpu_vram_used"), s.get("gpu_vram_total")
-        self.set("vram", f"{vu:.1f}G" if vu else "–", HOT if vu and vt and vu > 0.92 * vt else TEXT)
+        self.set("vram", f"{vu:.1f} GB" if vu else "–", HOT if vu and vt and vu > 0.92 * vt else TEXT)
         self.set("ctemp", _deg(s["cpu_temp"]), _hot(s["cpu_temp"], 80, 90))
         self.set("gtemp", _deg(s.get("gpu_temp")), _hot(s.get("gpu_temp"), 80, 87))
         self._top()
         self.after(1000, self.tick)
 
+    def fast_tick(self):
+        """The fps figure updates 4 times a second; the other stats stay at once a second."""
+        if not self.winfo_exists():
+            return
+        fps = self.stats.fps() if self.fps_live else None
+        self.set("fps", f"{fps:.0f}" if fps else "–", ACCENT if fps else TEXT)
+        self.after(250, self.fast_tick)
+
     def set(self, k, text, color=TEXT):
-        self.vals[k].configure(text=text, text_color=color)
+        if self.vals[k].cget("text") != text or self.vals[k].cget("text_color") != color:
+            self.vals[k].configure(text=text, text_color=color)
 
 
 def _pct(v):

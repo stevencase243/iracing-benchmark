@@ -294,10 +294,14 @@ class Run:
         self.say(f"Open iRacing, go to Replays and click Launch on {name}. "
                  "I'll take over once it has loaded.", waiting=True, scene=self.scene["title"])
         t0 = time.time()
+        loading = False
         while True:
             self.check()
             if time.time() - t0 > 20 * 60:
                 raise BenchError("The replay wasn't opened within 20 minutes.")
+            if not loading and sim_running():          # the sim starts as soon as Launch is clicked
+                loading = True
+                self.say("Replay is loading in iRacing. Hands off from here.", loading=True)
             v, info = irsdk.snapshot(())
             if info and irsdk.player(info)[1] is not None and irsdk.cockpit_group(info) is not None                     and sim_running() and irsdk.live():          # ignore leftover data from a closed sim
                 break
