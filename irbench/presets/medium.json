@@ -1,6 +1,6 @@
 {
- "name": "Race",
- "description": "Steven's tuned settings for the Daytona 24h night race (as of 2026-12-06)",
+ "name": "Medium",
+ "description": "Steven's tuned race settings for the Daytona 24h night race (as of 2026-12-06). Was called Race.",
  "settings": {
   "VirtualMirrors": "0",
   "AllowTSOSelfShadows": "0",

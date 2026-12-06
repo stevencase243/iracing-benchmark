@@ -109,9 +109,31 @@ class Row(ctk.CTkFrame):
 
     def set(self, v):
         v = str(v)
-        self.value = v
-        self.build(v)
+        if v != self.value or self.widget is None:
+            if not self.show(v):
+                self.build(v)
+            self.value = v
         self.mark()
+
+    def show(self, v):
+        """Move the existing control to a new value (much faster than building it again). False if it can't."""
+        k, shown = self.kind, getattr(self, "shown", None)
+        if self.widget is None:
+            return False
+        if shown == "switch" and v in ("0", "1"):
+            self.var.set(v)
+        elif shown == "choice" and v in k[2]:
+            self.widget.set(k[1][k[2].index(v)])
+        elif shown == "slider" and _is_int(v) and k[1] <= int(v) <= k[2]:
+            self.widget.set(int(v))
+            self.vlabel.configure(text=v)
+        elif shown == "number" and not (k[0] == "switch" and v in ("0", "1")) and not (
+                k[0] == "choice" and v in k[2]) and not (k[0] == "slider" and _is_int(v) and k[1] <= int(v) <= k[2]):
+            self.entry.delete(0, "end")
+            self.entry.insert(0, v)
+        else:
+            return False
+        return True
 
     def slid(self, x):
         v = str(int(round(x)))
@@ -137,24 +159,32 @@ class Row(ctk.CTkFrame):
             self.set(base)
             self.app.changed()
 
+    def est_text(self, text, color=MUTED):
+        if (text, color) != getattr(self, "_est", None):
+            self._est = (text, color)
+            self.est.configure(text=text, text_color=color)
+
     def show_estimate(self, est, settings):
         """fps this setting's change adds or costs, against the value it had in the last run."""
         if est is None or not estimate.known(self.key) or self.key not in est.base \
                 or est.base[self.key] == self.value:
-            self.est.configure(text="")
+            self.est_text("")
             return
         d = est.delta(settings, self.key)
         rough = "" if self.key in estimate.MEASURED else " (rough)"
         if abs(d) < 0.1:
-            self.est.configure(text=f"≈ no fps change{rough}", text_color=MUTED)
+            self.est_text(f"≈ no fps change{rough}")
         else:
-            self.est.configure(text=f"≈ {d:+.1f} fps{rough}".replace("-", "−"), text_color=GOOD if d > 0 else BAD)
+            self.est_text(f"≈ {d:+.1f} fps{rough}".replace("-", "−"), GOOD if d > 0 else BAD)
 
     def mark(self):
         base = self.app.base["settings"].get(self.key)
         diff = base is not None and str(base) != self.value
-        self.dot.configure(text=f"changed (preset {base})" if diff else "")
-        self.reset.configure(text="↺" if diff else "", state="normal" if diff else "disabled")
+        state = (f"changed (preset {base})" if diff else "", diff)
+        if state != getattr(self, "_marked", None):          # configure only on a change: it redraws, and is slow
+            self._marked = state
+            self.dot.configure(text=state[0])
+            self.reset.configure(text="↺" if diff else "", state="normal" if diff else "disabled")
 
 
 def _is_int(v):
@@ -187,11 +217,11 @@ class App(ctk.CTk):
         self.rows = {}
         self.est = None
         self.overlay = None
-        self.base = presets.load("race")
+        self.base = presets.load("medium")
         self.scenes = scenes.load(refresh=False)
         self.scene = self.scenes[0]
         self.build()
-        self.load_preset("race")
+        self.load_preset("medium")
         self.load_estimator()
         msg = engine.restore_pending()
         if msg:
@@ -554,7 +584,7 @@ class App(ctk.CTk):
         f = filedialog.askopenfilename(initialdir=PROFILES, filetypes=[("Benchmark profile", "*.json")])
         if f:
             d = json.load(open(f))
-            self.base = presets.load(d.get("base", "race"))
+            self.base = presets.load(d.get("base", "medium"))
             self.preset_seg.set(self.base["name"])
             self.fill(d["settings"])
 

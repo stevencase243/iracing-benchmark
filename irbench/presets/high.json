@@ -1,7 +1,7 @@
 {
  "name": "High",
- "base": "race",
- "description": "Race with most detail turned up",
+ "base": "medium",
+ "description": "Medium with most detail turned up",
  "settings": {
   "GrandstandDetail": "2",
   "ObjectDetail": "2",

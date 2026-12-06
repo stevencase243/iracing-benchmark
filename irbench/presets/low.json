@@ -1,7 +1,7 @@
 {
  "name": "Low",
- "base": "race",
- "description": "Race with the detail turned down",
+ "base": "medium",
+ "description": "Medium with the detail turned down",
  "settings": {
   "CrowdDetail": "0",
   "TwoPassTrees": "0",

@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent / "presets"
-ORDER = ["race", "low", "high"]
+ORDER = ["low", "medium", "high", "highest"]
+OLD = {"race": "medium"}        # earlier names
 
 
 def load(key):
+    key = OLD.get(key, key)
     p = json.loads((DIR / f"{key}.json").read_text())
     settings = dict(load(p["base"])["settings"]) if p.get("base") else {}
     settings.update(p["settings"])
