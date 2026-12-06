@@ -540,7 +540,7 @@ class App(ctk.CTk):
             self.draw_scenes()
         key = run_screen_key(r)
         lbl = next((l for l, k in self.MODES.items() if k == key), None)
-        if lbl:
+        if lbl and not startup:        # on opening, the screen test stays on the user's own setup
             self.mode_menu.set(lbl)
             self.mode_changed(lbl)
         name = preset_name(r)
