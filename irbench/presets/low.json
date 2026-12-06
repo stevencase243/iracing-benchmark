@@ -1,0 +1,20 @@
+{
+ "name": "Low",
+ "base": "race",
+ "description": "Race with the detail turned down",
+ "settings": {
+  "CrowdDetail": "0",
+  "TwoPassTrees": "0",
+  "LowQualityTrees": "1",
+  "ShaderQuality": "1",
+  "SSAO": "0",
+  "SSRLevel": "0",
+  "MaxCarsToDrawInMirrors": "4",
+  "MaxCockpitMirrors": "1",
+  "MaxCarsToDraw": "12",
+  "ParticlesFullRes": "0",
+  "HeadlightLevel": "0",
+  "EnableSwayTrees": "0",
+  "AntiAliasMethod": "2"
+ }
+}

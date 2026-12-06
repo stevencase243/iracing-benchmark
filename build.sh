@@ -1,0 +1,11 @@
+# Builds the shareable package: package/iRacingBenchmark/ (app + replays + readme) and a zip of it.
+set -e
+cd "$(dirname "$0")"
+python -m PyInstaller --noconfirm --onefile --windowed --uac-admin --name iRacingBenchmark \
+  --add-data "irbench/presets;irbench/presets" --add-data "irbench/assets;irbench/assets" --collect-all customtkinter --icon irbench/assets/app.ico --add-data "irbench/PresentMon-2.6.1-x64.exe;irbench" run_irbench.py
+mkdir -p package/iRacingBenchmark && find package -mindepth 1 -not -path package/iRacingBenchmark -delete; mkdir -p package/iRacingBenchmark/replays
+cp dist/iRacingBenchmark.exe package/iRacingBenchmark/
+cp replays/*.rpy package/iRacingBenchmark/replays/
+cp README.md package/iRacingBenchmark/README.md
+cd package && powershell -NoProfile -Command "Compress-Archive -Path iRacingBenchmark -DestinationPath iRacingBenchmark.zip -CompressionLevel Fastest -Force"
+ls -la

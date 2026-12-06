@@ -1,0 +1,27 @@
+{
+ "name": "High",
+ "base": "race",
+ "description": "Race with most detail turned up",
+ "settings": {
+  "GrandstandDetail": "2",
+  "ObjectDetail": "2",
+  "WeekendDetail": "2",
+  "FoliageDetail": "3",
+  "CarDetail": "2",
+  "PitObjectDetail": "3",
+  "ParticleDetail": "2",
+  "MirrorDetail": "1",
+  "ShadowDetail": "1",
+  "DynamicShadowMaps": "1",
+  "DNSMEnable": "1",
+  "HeadlightLevel": "2",
+  "ShaderQuality": "3",
+  "MaxCarsToDraw": "30",
+  "MaxCarsToDrawInMirrors": "12",
+  "MSAASamples": "4",
+  "SSRLevel": "2",
+  "HeatHaze": "1",
+  "SkyRefreshRate": "2",
+  "HeadlightsInMirrors": "1"
+ }
+}

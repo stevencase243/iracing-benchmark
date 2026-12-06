@@ -1,0 +1,173 @@
+/**
+ * iRacing Benchmark leaderboard: a Google Apps Script web app backed by this spreadsheet.
+ *  - doPost: the benchmark program sends one result (JSON). It is checked and added as a row.
+ *  - doGet:  the public leaderboard page.
+ * To hide a result, type "hide" in its Hidden column (or delete the row).
+ */
+const SHEET = 'Results';
+const BUILTIN_SCENES = ['daytona-night-rain-v1', 'daytona-night-dry-v1'];
+// The "Scenes" tab lists the benchmark scenes the app offers. One row per scene; add a row to add a scene
+// (the Add-scene tool fills one in for you). Blank cells for the two built-in scenes keep the app's values.
+const SCENES = 'Scenes';
+const SCENE_COLS = ['id', 'title', 'short', 'track', 'time', 'weather', 'cars', 'file', 'size', 'sha256', 'drive_id',
+                    'icon_drive_id', 'start_frame', 'car_number', 'time_of_day', 'precipitation', 'active', 'order'];
+const COLS = ['Received', 'Nickname', 'Preset', 'Avg fps', '1% low', '0.1% low', 'CPU ms', 'GPU ms',
+              'CPU', 'GPU', 'GPU driver', 'RAM', 'Resolution', 'Monitors', 'Windows', 'iRacing', 'App',
+              'Replay', 'Hidden', 'Fingerprint', 'JSON', 'Test mode'];
+// Leaderboard groups by screen setup. "Standard" is the app's fixed 1920x1080 one-screen test, for comparing PCs.
+const SCREENS = ['Standard', '1080p', '1440p', '4K', 'Ultrawide', 'Super ultrawide', 'Triples 1080p', 'Triples 1440p'];
+
+/** Which screen group a run belongs to, from what was actually drawn. */
+function screen_(mode, resolution, monitors) {
+  if (mode === 'standard') return 'Standard';
+  const m = String(resolution).match(/(\d+)x(\d+)/);
+  if (!m) return 'Other';
+  const w = +m[1], h = +m[2], n = +monitors || 1;
+  if (n >= 3) return h >= 1440 ? 'Triples 1440p' : 'Triples 1080p';
+  const aspect = w / h;
+  if (aspect >= 3.2) return 'Super ultrawide';
+  if (aspect >= 2.2) return 'Ultrawide';
+  return h >= 2160 ? '4K' : h >= 1440 ? '1440p' : '1080p';
+}
+
+function sheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET);
+    sh.appendRow(COLS);
+    sh.setFrozenRows(1);
+  }
+  if (sh.getRange(1, COLS.length).getValue() === '') sh.getRange(1, 1, 1, COLS.length).setValues([COLS]);
+  return sh;
+}
+
+function scenesSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(SCENES);
+  if (!sh) {
+    sh = ss.insertSheet(SCENES);
+    sh.appendRow(SCENE_COLS);
+    sh.appendRow(['daytona-night-rain-v1', 'iRacing Benchmark - Daytona Night Rain', 'Daytona night rain',
+                  'Daytona International Speedway', 'Night', 'Rain', 60, '', '', '', '', '', '', '', '', '', 'yes', 1]);
+    sh.appendRow(['daytona-night-dry-v1', 'iRacing Benchmark - Daytona Night Dry', 'Daytona night dry',
+                  'Daytona International Speedway', 'Night', 'Dry', 60, '', '', '', '', '', '', '', '', '', 'yes', 2]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** Every scene row as an object (blank cells left out). */
+function scenes_() {
+  const sh = scenesSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  // display values: the Sheet may have turned '12:00 am' into a time or '34 %' into a percentage
+  return sh.getRange(2, 1, last - 1, head.length).getDisplayValues().map(row => {
+    const o = {};
+    head.forEach((h, i) => { if (h && row[i] !== '' && row[i] != null) o[h] = String(row[i]); });
+    return o;
+  }).filter(o => o.id);
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function num_(v, lo, hi) {
+  const n = Number(v);
+  return isFinite(n) && n >= lo && n <= hi;
+}
+
+function check_(r) {
+  const ids = BUILTIN_SCENES.concat(scenes_().map(x => x.id));
+  if (!r || ids.indexOf(r.replay) < 0) return 'unknown replay';
+  const s = r.score || {};
+  if (!num_(s.avg_fps, 5, 1000) || !num_(s.low1_fps, 1, 1000) || s.low1_fps > s.avg_fps) return 'implausible fps';
+  if (!Array.isArray(r.passes) || r.passes.length < 3) return 'needs 3 passes';
+  for (const p of r.passes) {
+    if (!num_(p.avg_fps, 5, 1000) || !num_(p.seconds, 30, 120)) return 'implausible pass';
+  }
+  if (!r.system || !r.system.cpu || !r.system.gpus) return 'missing hardware info';
+  if (JSON.stringify(r).length > 45000) return 'too large';
+  return null;
+}
+
+function doPost(e) {
+  let r;
+  try { r = JSON.parse(e.postData.contents); } catch (err) { return json_({ok: false, error: 'not JSON'}); }
+  const bad = check_(r);
+  if (bad) return json_({ok: false, error: bad});
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_();
+    const fp = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+                 JSON.stringify(r.passes))).slice(0, 16);
+    const last = sh.getLastRow();
+    if (last > 1) {
+      const fps = sh.getRange(2, COLS.indexOf('Fingerprint') + 1, last - 1, 1).getValues().flat();
+      if (fps.indexOf(fp) >= 0) return json_({ok: false, error: 'already submitted'});
+    }
+    const sys = r.system, g = (sys.gpus || [])[0] || {}, d = r.test_display || r.display || {};
+    const mode = r.test_mode === 'standard' ? 'standard' : 'mine';
+    sh.appendRow([new Date(), String(r.nickname || 'anonymous').slice(0, 32), r.preset,
+      r.score.avg_fps, r.score.low1_fps, r.score.low01_fps, r.score.cpu_ms, r.score.gpu_ms,
+      sys.cpu.name, g.name, g.driver_nvidia || g.driver,
+      sys.ram ? sys.ram.total_gb + ' GB ' + sys.ram.speed_mts + ' MT/s' : '',
+      d.width + 'x' + d.height, d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
+      r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode]);
+    const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
+    const rows = results_().filter(x => x.preset === r.preset && x.replay === r.replay && x.screen === scr);
+    const rank = rows.findIndex(x => x.fingerprint === fp) + 1;
+    return json_({ok: true, rank: rank, of: rows.length});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** All visible results, best avg fps first (one entry per row). */
+function results_() {
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const v = sh.getRange(2, 1, last - 1, COLS.length).getValues();
+  const c = name => COLS.indexOf(name);
+  return v.filter(row => String(row[c('Hidden')]).toLowerCase() !== 'hide').map(row => ({
+    received: row[c('Received')] instanceof Date ? row[c('Received')].toISOString().slice(0, 10) : '',
+    nickname: row[c('Nickname')], preset: row[c('Preset')], avg: row[c('Avg fps')], low1: row[c('1% low')],
+    low01: row[c('0.1% low')], cpu_ms: row[c('CPU ms')], gpu_ms: row[c('GPU ms')], cpu: row[c('CPU')],
+    gpu: row[c('GPU')], driver: row[c('GPU driver')], ram: row[c('RAM')], resolution: row[c('Resolution')],
+    monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
+    replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
+    fingerprint: row[c('Fingerprint')], json: row[c('JSON')]
+  })).sort((a, b) => b.avg - a.avg);
+}
+
+/** Called by the page. */
+function getResults() {
+  return results_().map(r => { const o = Object.assign({}, r); delete o.json; return o; });
+}
+
+/** Full details of one run, for the page's detail view. */
+function getDetails(fingerprint) {
+  const r = results_().find(x => x.fingerprint === fingerprint);
+  return r ? r.json : null;
+}
+
+/** Scenes for the page: what to show on each tile. */
+function getScenes() {
+  return scenes_().filter(s => !/^(no|false|0|hide|off)$/i.test(s.active || 'yes')).map(s => ({
+    id: s.id, short: s.short || s.title, track: s.track, time: s.time, weather: s.weather, cars: s.cars,
+    order: Number(s.order) || 999,
+    icon: s.icon_drive_id ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(s.icon_drive_id) + '&sz=w400' : ''
+  })).sort((a, b) => a.order - b.order);
+}
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.scenes) return json_({scenes: scenes_()});
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('iRacing Benchmark leaderboard')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}

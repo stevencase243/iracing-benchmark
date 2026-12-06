@@ -1,0 +1,20 @@
+# build output
+build/
+build_test/
+dist/
+dist_test/
+package/
+*.spec
+__pycache__/
+*.pyc
+
+# large or local files
+replays/*.rpy
+new_scenes/
+old/
+_preview/
+screenshots/
+
+# personal Apps Script link (clasp); each maintainer has their own
+leaderboard/gas/.clasp.json
+.clasprc.json
