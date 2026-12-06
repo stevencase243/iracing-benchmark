@@ -222,6 +222,9 @@ class App(ctk.CTk):
         self.scene = self.scenes[0]
         self.build()
         self.load_preset("medium")
+        last = history()
+        if last:
+            self.show_run(last[0], startup=True)
         self.load_estimator()
         msg = engine.restore_pending()
         if msg:
@@ -310,6 +313,9 @@ class App(ctk.CTk):
         foot.pack(side="bottom", fill="x", padx=22, pady=18)
         ctk.CTkButton(foot, text="Open leaderboard", height=34, font=font(13), fg_color=BLUE, hover_color="#3d7fe8",
                       command=lambda: webbrowser.open(upload.PAGE_URL)).pack(fill="x")
+        self.hist_btn = ctk.CTkButton(foot, text="History", height=34, font=font(13), fg_color=CARD2,
+                                      hover_color=LINE, text_color=TEXT, command=lambda: HistoryWindow(self))
+        self.hist_btn.pack(fill="x", pady=(8, 0))
         ctk.CTkButton(foot, text="Results and analysis files", height=34, font=font(13), fg_color=CARD2,
                       hover_color=LINE, text_color=TEXT, command=self.open_results).pack(fill="x", pady=(8, 0))
         ctk.CTkLabel(foot, text="Your own iRacing settings are backed up\nbefore a run and put back after it.",
@@ -428,6 +434,9 @@ class App(ctk.CTk):
         self.low.grid(row=0, column=1, pady=(12, 0))
         ctk.CTkLabel(sc, text="AVG FPS", font=font(11, "bold"), text_color=DIM).grid(row=1, column=0, pady=(0, 12))
         ctk.CTkLabel(sc, text="1% LOW", font=font(11, "bold"), text_color=DIM).grid(row=1, column=1, pady=(0, 12))
+        self.run_info = ctk.CTkLabel(sc, text="", font=font(11), text_color=MUTED, wraplength=250, justify="center")
+        self.run_info.grid(row=2, column=0, columnspan=2, padx=10)
+        self.run_info.grid_remove()
         self.submit_btn = ctk.CTkButton(right, text="Submit to leaderboard", height=38, font=font(14, "bold"),
                                         fg_color=BLUE, hover_color="#3d7fe8", state="disabled", command=self.submit)
         self.submit_btn.pack(fill="x", padx=20)
@@ -500,6 +509,33 @@ class App(ctk.CTk):
 
     def section(self, parent, text):
         ctk.CTkLabel(parent, text=text, font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=24, pady=(22, 6))
+
+    # ---------- history ----------
+    def show_run(self, r, startup=False):
+        """Show a saved run: its score, and its scene, screen test and settings loaded into the window."""
+        sc = r["score"]
+        self.result = r
+        self.fps.configure(text=f"{sc['avg_fps']:.1f}")
+        self.low.configure(text=f"{sc['low1_fps']:.1f}")
+        self.submit_btn.configure(state="normal", text="Submit to leaderboard")
+        sc_obj = next((x for x in self.scenes if x["id"] == r.get("replay")), None)
+        if sc_obj:
+            self.scene = sc_obj
+            self.draw_scenes()
+        key = run_screen_key(r)
+        lbl = next((l for l, k in self.MODES.items() if k == key), None)
+        if lbl:
+            self.mode_menu.set(lbl)
+            self.mode_changed(lbl)
+        name = preset_name(r)
+        base = next((p for p in presets.all_presets() if p["name"] == name), None)
+        self.base = base or presets.load("medium")
+        self.preset_seg.set(self.base["name"])
+        self.fill({**self.base["settings"], **{k: str(v) for k, v in r.get("settings", {}).items()}})
+        self.status.configure(text=("Your last run. " if startup else "") + "Its settings are loaded.")
+        self.run_info.configure(text=f"{run_when(r)}  ·  {run_title(r, self.scenes)}")
+        self.run_info.grid(pady=(0, 10))
+        self.load_estimator()
 
     # ---------- settings ----------
     def load_preset(self, key):
@@ -606,6 +642,7 @@ class App(ctk.CTk):
         self.result = None
         self.submit_btn.configure(state="disabled")
         self.fps.configure(text="–")
+        self.run_info.grid_remove()
         self.low.configure(text="–")
         self.bar.set(0)
         self.run_btn.configure(state="disabled", text="Running...")
@@ -663,6 +700,8 @@ class App(ctk.CTk):
                     sc = self.result["score"]
                     self.fps.configure(text=f"{sc['avg_fps']:.1f}")
                     self.low.configure(text=f"{sc['low1_fps']:.1f}")
+                    self.run_info.configure(text=f"Just now  ·  {run_title(self.result, self.scenes)}")
+                    self.run_info.grid(pady=(0, 10))
                     self.bar.set(1)
                     self.status.configure(text="Done. Submit your result if you'd like to share it.")
                     self.submit_btn.configure(state="normal")
@@ -766,6 +805,99 @@ class App(ctk.CTk):
         self.status.configure(text=msg)
         if ok:
             self.submit_btn.configure(state="disabled", text="Submitted ✓")
+
+
+def history():
+    """Saved results, newest first."""
+    out = []
+    if engine.RESULTS.exists():
+        for f in engine.RESULTS.glob("*.json"):
+            try:
+                r = json.loads(f.read_text())
+            except (ValueError, OSError):
+                continue
+            if r.get("score", {}).get("avg_fps"):
+                r["_file"] = str(f)
+                out.append(r)
+    out.sort(key=lambda r: r.get("time_utc") or r["_file"], reverse=True)
+    return out
+
+
+def run_screen_key(r):
+    mode = r.get("test_mode", "mine")
+    return (r.get("test_standard") or "1080p") if mode == "standard" else "mine"
+
+
+def run_screen(r):
+    key = run_screen_key(r)
+    if key == "mine":
+        d = r.get("test_display") or r.get("display") or {}
+        n = d.get("monitors", 1)
+        return f"Own screens {d.get('width')}x{d.get('height')}" + (f" ×{n}" if n and n > 1 else "")
+    return engine.STANDARDS.get(key, (key,))[0]
+
+
+def preset_name(r):
+    return {"Race": "Medium"}.get(r.get("preset"), r.get("preset") or "Custom")
+
+
+def run_when(r):
+    from datetime import datetime
+    try:
+        t = datetime.fromisoformat(r["time_utc"]).astimezone()
+        return f"{t:%b} {t.day}, {t:%H:%M}"
+    except (KeyError, ValueError):
+        return Path(r.get("_file", "")).stem[:15].replace("_", " ")
+
+
+def run_title(r, scene_list):
+    sc = next((x for x in scene_list if x["id"] == r.get("replay")), None)
+    return f"{sc['short'] if sc else r.get('replay', '?')}, {run_screen(r)}, {preset_name(r)}"
+
+
+class HistoryWindow(ctk.CTkToplevel):
+    """Every saved run, newest first. Clicking one loads its score, scene, screen test and settings."""
+
+    def __init__(self, app):
+        super().__init__(app, fg_color=BG)
+        self.app = app
+        self.title("Your benchmark history")
+        self.geometry("880x620")
+        self.transient(app)
+        self.after(100, self.lift)
+        runs = history()
+        ctk.CTkLabel(self, text="Your runs", font=font(22, "bold"), text_color=TEXT).pack(anchor="w", padx=24, pady=(20, 0))
+        ctk.CTkLabel(self, text="Newest first. Load one to see its settings and score in the window.", font=font(12),
+                     text_color=MUTED).pack(anchor="w", padx=24)
+        box = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14)
+        box.pack(fill="both", expand=True, padx=24, pady=16)
+        heads = ["When", "Scene", "Screen", "Preset", "Avg fps", "1% low", ""]
+        for c, h in enumerate(heads):
+            ctk.CTkLabel(box, text=h.upper(), font=font(10, "bold"), text_color=DIM, anchor="w"
+                         ).grid(row=0, column=c, sticky="w", padx=8, pady=(4, 6))
+        box.grid_columnconfigure(2, weight=1)
+        if not runs:
+            ctk.CTkLabel(box, text="No runs yet.", font=font(13), text_color=MUTED).grid(row=1, column=0, columnspan=7,
+                                                                                       sticky="w", padx=8)
+        for i, r in enumerate(runs, start=1):
+            sc = next((x for x in app.scenes if x["id"] == r.get("replay")), None)
+            cells = [run_when(r), sc["short"] if sc else r.get("replay", "?"), run_screen(r), preset_name(r),
+                     f"{r['score']['avg_fps']:.1f}", f"{r['score'].get('low1_fps', 0):.1f}"]
+            for c, t in enumerate(cells):
+                ctk.CTkLabel(box, text=t, font=font(13, "bold" if c == 4 else "normal"),
+                             text_color=TEXT if c in (0, 4) else MUTED, anchor="w"
+                             ).grid(row=i, column=c, sticky="w", padx=8, pady=3)
+            ctk.CTkButton(box, text="Load", width=60, height=28, font=font(12, "bold"), fg_color=CARD2,
+                          hover_color=LINE, text_color=TEXT, command=lambda r=r: self.load(r)
+                          ).grid(row=i, column=6, padx=8, pady=3)
+        ctk.CTkButton(self, text="Close", height=36, font=font(13), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
+                      command=self.destroy).pack(anchor="e", padx=24, pady=(0, 20))
+
+    def load(self, r):
+        if self.app.run_obj:
+            return
+        self.app.show_run(r)
+        self.destroy()
 
 
 def _shown(key, v):
