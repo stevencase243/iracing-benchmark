@@ -37,32 +37,45 @@ def font(size=13, weight="normal"):
     return ctk.CTkFont(family="Segoe UI", size=size, weight=weight)
 
 
-class Row(ctk.CTkFrame):
-    """One option: name and note on the left, its control on the right, a reset button when changed."""
+def _px(n):
+    """Size in real pixels for plain Tk widgets (CustomTkinter scales its own by the display scaling)."""
+    return round(n * ctk.ScalingTracker.get_widget_scaling(tk._default_root) if tk._default_root else n)
 
-    def __init__(self, master, app, key):
-        super().__init__(master, fg_color="transparent")
-        self.app, self.key = app, key
+
+def tkfont(size=13, weight="normal"):
+    return ("Segoe UI", -_px(size), weight)
+
+
+class Row(tk.Frame):
+    """One option: name and note on the left, its control on the right, a reset button when changed.
+    Frames and labels are plain Tk widgets: a CustomTkinter one is several windows each, and with ~100
+    rows that made every page switch and preset change slow to draw."""
+
+    def __init__(self, master, app, key, page):
+        super().__init__(master, bg=CARD)
+        self.app, self.key, self.page = app, key, page
         label, _group, kind, note = options.info(key)
         self.kind = kind
         self.grid_columnconfigure(0, weight=1)
-        left = ctk.CTkFrame(self, fg_color="transparent")
-        left.grid(row=0, column=0, sticky="w", padx=(4, 12), pady=6)
-        top = ctk.CTkFrame(left, fg_color="transparent")
+        left = tk.Frame(self, bg=CARD)
+        left.grid(row=0, column=0, sticky="w", padx=(_px(4), _px(12)), pady=_px(6))
+        top = tk.Frame(left, bg=CARD)
         top.pack(anchor="w")
-        ctk.CTkLabel(top, text=label, font=font(13, "bold"), text_color=TEXT).pack(side="left")
-        self.dot = ctk.CTkLabel(top, text="", font=font(11, "bold"), text_color=ACCENT)
-        self.dot.pack(side="left", padx=(8, 0))
-        self.est = ctk.CTkLabel(top, text="", font=font(11, "bold"), text_color=MUTED)
-        self.est.pack(side="left", padx=(8, 0))
+        tk.Label(top, text=label, font=tkfont(13, "bold"), fg=TEXT, bg=CARD).pack(side="left")
+        self.dot = tk.Label(top, text="", font=tkfont(11, "bold"), fg=ACCENT, bg=CARD)
+        self.dot.pack(side="left", padx=(_px(8), 0))
+        self.est = tk.Label(top, text="", font=tkfont(11, "bold"), fg=MUTED, bg=CARD)
+        self.est.pack(side="left", padx=(_px(8), 0))
         sub = note or ("" if kind[0] in ("switch", "choice") else app.descr.get(key, ""))
-        ctk.CTkLabel(left, text=(f"{sub}   [{key}]" if sub else key), font=font(11), text_color=DIM,
-                     wraplength=300, justify="left", anchor="w").pack(anchor="w", fill="x")
-        self.box = ctk.CTkFrame(self, fg_color="transparent")
-        self.box.grid(row=0, column=1, sticky="e", padx=4)
-        self.reset = ctk.CTkButton(self, text="↺", width=28, height=28, font=font(14), fg_color="transparent",
-                                   hover_color=CARD2, text_color=MUTED, command=self.revert)
-        self.reset.grid(row=0, column=2, padx=(4, 6))
+        tk.Label(left, text=(f"{sub}   [{key}]" if sub else key), font=tkfont(11), fg=DIM, bg=CARD,
+                 wraplength=_px(300), justify="left", anchor="w").pack(anchor="w", fill="x")
+        self.box = tk.Frame(self, bg=CARD)
+        self.box.grid(row=0, column=1, sticky="e", padx=_px(4))
+        self.reset = tk.Label(self, text="", width=2, font=tkfont(15), fg=MUTED, bg=CARD, cursor="hand2")
+        self.reset.bind("<Button-1>", lambda e: self.revert() if self.reset.cget("text") else None)
+        self.reset.bind("<Enter>", lambda e: self.reset.configure(fg=TEXT))
+        self.reset.bind("<Leave>", lambda e: self.reset.configure(fg=MUTED))
+        self.reset.grid(row=0, column=2, padx=(_px(4), _px(6)))
         self.widget = None
         self.value = None
 
@@ -90,12 +103,12 @@ class Row(ctk.CTkFrame):
             self.shown = "choice"
         elif k[0] == "slider" and _is_int(v) and k[1] <= int(v) <= k[2]:
             lo, hi, step = k[1], k[2], k[3]
-            self.vlabel = ctk.CTkLabel(self.box, text=v, width=44, font=font(14, "bold"), text_color=TEXT, anchor="e")
+            self.vlabel = tk.Label(self.box, text=v, width=4, font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="e")
             self.widget = ctk.CTkSlider(self.box, from_=lo, to=hi, number_of_steps=max(1, (hi - lo) // step), width=230,
                                         progress_color=ACCENT, button_color="#ffffff", button_hover_color=ACCENT_HOVER,
                                         fg_color=LINE, command=self.slid)
             self.widget.set(int(v))
-            self.widget.pack(side="left", padx=(0, 8))
+            self.widget.pack(side="left", padx=(0, _px(8)))
             self.vlabel.pack(side="left")
             self.shown = "slider"
         else:
@@ -105,15 +118,23 @@ class Row(ctk.CTkFrame):
             self.entry.bind("<Return>", self.typed)
             self.entry.bind("<FocusOut>", self.typed)
             self.entry.pack()
+            self.widget = self.entry
             self.shown = "number"
 
     def set(self, v):
         v = str(v)
         if v != self.value or self.widget is None:
-            if not self.show(v):
-                self.build(v)
             self.value = v
+            self.stale = True                # the control is behind its value
+            if self.page == getattr(self.app, "page", None) or self.widget is None:
+                self.catch_up()              # else it's moved when its page is shown
         self.mark()
+
+    def catch_up(self):
+        if getattr(self, "stale", True):
+            self.stale = False
+            if not self.show(self.value):
+                self.build(self.value)
 
     def show(self, v):
         """Move the existing control to a new value (much faster than building it again). False if it can't."""
@@ -162,7 +183,7 @@ class Row(ctk.CTkFrame):
     def est_text(self, text, color=MUTED):
         if (text, color) != getattr(self, "_est", None):
             self._est = (text, color)
-            self.est.configure(text=text, text_color=color)
+            self.est.configure(text=text, fg=color)
 
     def show_estimate(self, est, settings):
         """fps this setting's change adds or costs, against the value it had in the last run."""
@@ -184,7 +205,7 @@ class Row(ctk.CTkFrame):
         if state != getattr(self, "_marked", None):          # configure only on a change: it redraws, and is slow
             self._marked = state
             self.dot.configure(text=state[0])
-            self.reset.configure(text="↺" if diff else "", state="normal" if diff else "disabled")
+            self.reset.configure(text="↺" if diff else "")
 
 
 def _is_int(v):
@@ -367,7 +388,14 @@ class App(ctk.CTk):
         self.est_total = ctk.CTkLabel(mid, text="", font=font(12, "bold"), text_color=MUTED, anchor="w")
         self.est_total.pack(fill="x", pady=(0, 6))
         # Advanced: category buttons (CTkTabview's own clip bold labels on scaled displays), one page per category
-        self.adv_bar = bar = ctk.CTkFrame(mid, fg_color="transparent")
+        # The bar keeps the same height in both views (Main shows a note there), so switching views never
+        # resizes the settings pages: resizing makes every control on them redraw, which is what was slow.
+        holder = ctk.CTkFrame(mid, fg_color="transparent", height=40)
+        holder.pack(fill="x", pady=(0, 8))
+        holder.pack_propagate(False)
+        self.main_note = ctk.CTkLabel(holder, text="The settings that change fps the most. Advanced has all the others.",
+                                      font=font(12), text_color=DIM, anchor="w")
+        self.adv_bar = bar = ctk.CTkFrame(holder, fg_color="transparent")
         self.tab_btns = {}
         for i, g in enumerate(options.GROUPS):
             short = {"Cars & mirrors": "Cars", "Track & world": "Track", "Shadows & lights": "Lighting",
@@ -379,11 +407,14 @@ class App(ctk.CTk):
             self.tab_btns[g] = b
         self.tabs = ctk.CTkFrame(mid, fg_color=CARD, corner_radius=14)
         self.tabs.pack(fill="both", expand=True)
+        self.tabs.grid_rowconfigure(0, weight=1)
+        self.tabs.grid_columnconfigure(0, weight=1)
         self.pages = {}
         for g in ["Main"] + options.GROUPS:
             sf = ctk.CTkScrollableFrame(self.tabs, fg_color="transparent", scrollbar_button_color=LINE,
                                         scrollbar_button_hover_color=DIM)
             sf.grid_columnconfigure(0, weight=1)
+            sf.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)     # all stacked; the shown one is raised
             self.pages[g] = sf
         # Main: the settings that matter most, under small headings (rows are placed by fill())
         for i, item in enumerate(options.MAIN_LAYOUT):
@@ -504,9 +535,11 @@ class App(ctk.CTk):
     def show_view(self, view):
         if view == "Main":
             self.adv_bar.pack_forget()
+            self.main_note.pack(fill="both", expand=True)
             self.show_page("Main")
         else:
-            self.adv_bar.pack(fill="x", pady=(0, 8), before=self.tabs)
+            self.main_note.pack_forget()
+            self.adv_bar.pack(fill="both", expand=True)
             self.show_tab(self.tab)
 
     def show_tab(self, g):
@@ -517,11 +550,13 @@ class App(ctk.CTk):
                         text_color="#111111" if name == g else TEXT)
 
     def show_page(self, g):
-        for name, page in self.pages.items():
-            if name == g:
-                page.pack(fill="both", expand=True, padx=10, pady=10)
-            else:
-                page.pack_forget()
+        # Every page sits in the same grid cell; raising one doesn't resize anything (a resize redraws every
+        # control). Controls on hidden pages catch up with their values only when their page is shown.
+        self.page = g
+        for r in self.rows.values():
+            if r.page == g:
+                r.catch_up()
+        self.pages[g]._parent_frame.tkraise()
 
     def section(self, parent, text):
         ctk.CTkLabel(parent, text=text, font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=24, pady=(22, 6))
@@ -566,11 +601,11 @@ class App(ctk.CTk):
             if k not in self.rows:
                 if k in options.MAIN:
                     page = self.pages["Main"]
-                    r = Row(page, self, k)
+                    r = Row(page, self, k, "Main")
                     r.grid(row=options.MAIN_LAYOUT.index(k), column=0, sticky="ew", pady=1)
                 else:
                     page = self.pages[options.info(k)[1]]
-                    r = Row(page, self, k)
+                    r = Row(page, self, k, options.info(k)[1])
                     r.grid(row=len(page.winfo_children()), column=0, sticky="ew", pady=1)
                 self.rows[k] = r
             self.rows[k].set(settings[k])
