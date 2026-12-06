@@ -14,20 +14,17 @@ const SCENE_COLS = ['id', 'title', 'short', 'track', 'time', 'weather', 'cars', 
 const COLS = ['Received', 'Nickname', 'Preset', 'Avg fps', '1% low', '0.1% low', 'CPU ms', 'GPU ms',
               'CPU', 'GPU', 'GPU driver', 'RAM', 'Resolution', 'Monitors', 'Windows', 'iRacing', 'App',
               'Replay', 'Hidden', 'Fingerprint', 'JSON', 'Test mode'];
-// Leaderboard groups by screen setup. "Standard" is the app's fixed 1920x1080 one-screen test, for comparing PCs.
-const SCREENS = ['Standard', '1080p', '1440p', '4K', 'Ultrawide', 'Super ultrawide', 'Triples 1080p', 'Triples 1440p'];
+// Leaderboard boards by screen test. The standards are the app's fixed tests (same window, screens and view
+// angle on every PC); everything run on people's own screens goes under "Own screens".
+const STANDARD_LABELS = {'1080p': 'Standard 1080p', '1440p': 'Standard 1440p', '1440p-21x9': 'Standard 1440p 21:9',
+  '1440p-32x9': 'Standard 1440p 32:9', 'triples-1080p': 'Standard triples 1080p', 'triples-1440p': 'Standard triples 1440p'};
 
-/** Which screen group a run belongs to, from what was actually drawn. */
-function screen_(mode, resolution, monitors) {
-  if (mode === 'standard') return 'Standard';
-  const m = String(resolution).match(/(\d+)x(\d+)/);
-  if (!m) return 'Other';
-  const w = +m[1], h = +m[2], n = +monitors || 1;
-  if (n >= 3) return h >= 1440 ? 'Triples 1440p' : 'Triples 1080p';
-  const aspect = w / h;
-  if (aspect >= 3.2) return 'Super ultrawide';
-  if (aspect >= 2.2) return 'Ultrawide';
-  return h >= 2160 ? '4K' : h >= 1440 ? '1440p' : '1080p';
+/** Which board a run belongs to. Test mode is "standard:<key>", "standard" (the first 1080p test) or "mine". */
+function screen_(mode) {
+  mode = String(mode || '');
+  if (mode === 'standard') return STANDARD_LABELS['1080p'];
+  if (mode.indexOf('standard:') === 0) return STANDARD_LABELS[mode.slice(9)] || 'Own screens';
+  return 'Own screens';
 }
 
 function sheet_() {
@@ -111,14 +108,14 @@ function doPost(e) {
       if (fps.indexOf(fp) >= 0) return json_({ok: false, error: 'already submitted'});
     }
     const sys = r.system, g = (sys.gpus || [])[0] || {}, d = r.test_display || r.display || {};
-    const mode = r.test_mode === 'standard' ? 'standard' : 'mine';
+    const mode = r.test_mode === 'standard' ? 'standard:' + (r.test_standard || '1080p') : 'mine';
     sh.appendRow([new Date(), String(r.nickname || 'anonymous').slice(0, 32), r.preset,
       r.score.avg_fps, r.score.low1_fps, r.score.low01_fps, r.score.cpu_ms, r.score.gpu_ms,
       sys.cpu.name, g.name, g.driver_nvidia || g.driver,
       sys.ram ? sys.ram.total_gb + ' GB ' + sys.ram.speed_mts + ' MT/s' : '',
       d.width + 'x' + d.height, d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
       r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode]);
-    const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
+    const scr = screen_(mode);
     const rows = results_().filter(x => x.preset === r.preset && x.replay === r.replay && x.screen === scr);
     const rank = rows.findIndex(x => x.fingerprint === fp) + 1;
     return json_({ok: true, rank: rank, of: rows.length});
@@ -140,7 +137,7 @@ function results_() {
     low01: row[c('0.1% low')], cpu_ms: row[c('CPU ms')], gpu_ms: row[c('GPU ms')], cpu: row[c('CPU')],
     gpu: row[c('GPU')], driver: row[c('GPU driver')], ram: row[c('RAM')], resolution: row[c('Resolution')],
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
-    replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
+    replay: row[c('Replay')], screen: screen_(row[c('Test mode')]),
     fingerprint: row[c('Fingerprint')], json: row[c('JSON')]
   })).sort((a, b) => b.avg - a.avg);
 }

@@ -36,30 +36,65 @@ NO_WINDOW = 0x08000000
 SIMVARS = ["FrameRate", "CpuUsageFG", "CpuUsageBG", "GpuUsage"]
 
 
-STANDARD_W, STANDARD_H = 1920, 1080
-STANDARD_FOV = 90           # degrees: a normal one-screen view (a triples FOV on one screen draws far more)
+# Standard screen tests: the same window size, screen count and view angle on every PC, so results compare.
+# key: (label, width, height, screens, field of view in degrees)
+STANDARDS = {
+    "1080p": ("1080p 16:9", 1920, 1080, 1, 90),
+    "1440p": ("1440p 16:9", 2560, 1440, 1, 90),
+    "1440p-21x9": ("1440p 21:9 ultrawide", 3440, 1440, 1, 110),
+    "1440p-32x9": ("1440p 32:9 super ultrawide", 5120, 1440, 1, 130),
+    "triples-1080p": ("Triples 1080p", 5760, 1080, 3, 150),
+    "triples-1440p": ("Triples 1440p", 7680, 1440, 3, 150),
+}
+# triples geometry used by the standard triples tests (flat 27-32" screens angled 45 degrees)
+TRIPLES_GEOMETRY = {"MonitorType": 0, "ScreenAngles": 45, "ViewingDist": 600, "MonitorWidth": 700,
+                    "ScreenWidth": 690, "RenderViewPerMonitor": 1}
 
 
-def _primary_size():
-    """The primary screen's real pixel size (not DPI-scaled)."""
-    u, g = ctypes.windll.user32, ctypes.windll.gdi32
-    dc = u.GetDC(0)
+def _screens():
+    """(primary rect, whole desktop rect) in real pixels, as (left, top, width, height)."""
+    u = ctypes.windll.user32
+    old = None
     try:
-        return g.GetDeviceCaps(dc, 118), g.GetDeviceCaps(dc, 117)     # DESKTOPHORZRES, DESKTOPVERTRES
+        old = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))     # per-monitor aware: real pixels
+    except (AttributeError, OSError):
+        pass
+    try:
+        prim = (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+        desk = (u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78), u.GetSystemMetrics(79))
     finally:
-        u.ReleaseDC(0, dc)
+        if old:
+            u.SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
+    return prim, desk
 
 
-def standard_display(ini):
-    """The standard test: a 1920x1080 window on one screen, centred on the primary screen,
-    so every PC draws the same picture whatever screens it has."""
-    sw, sh = _primary_size()
-    for k, v in {"fullScreen": 0, "windowedWidth": STANDARD_W, "windowedHeight": STANDARD_H,
-                 "windowedXPos": max(0, (sw - STANDARD_W) // 2), "windowedYPos": max(0, (sh - STANDARD_H) // 2),
+def standard_fits(key):
+    """True when the standard window fits on this PC's screens."""
+    _, w, h, _, _ = STANDARDS[key]
+    _, desk = _screens()
+    return desk[2] >= w and desk[3] >= h
+
+
+def standard_display(ini, app, key):
+    """Set a standard test: a fixed-size window centred on the primary screen (kept on the desktop),
+    the screen count, and a fixed view angle."""
+    label, w, h, n, fov = STANDARDS[key]
+    prim, desk = _screens()
+    x = prim[0] + (prim[2] - w) // 2
+    y = prim[1] + (prim[3] - h) // 2
+    x = min(max(x, desk[0]), desk[0] + desk[2] - w)
+    y = min(max(y, desk[1]), desk[1] + desk[3] - h)
+    for k, v in {"fullScreen": 0, "windowedWidth": w, "windowedHeight": h, "windowedXPos": x, "windowedYPos": y,
                  "windowedMaximized": 0, "windowedAlignment": 0}.items():
         ini.set("Display", k, v)
-    ini.set("MonitorSetup", "NumMonitors", 1)
-    return {"fullscreen": False, "width": STANDARD_W, "height": STANDARD_H, "monitors": 1}
+    ini.set("MonitorSetup", "NumMonitors", n)
+    if n == 3:
+        for k, v in TRIPLES_GEOMETRY.items():
+            ini.set("MonitorSetup", k, v)
+    if app is not None:
+        app.set("View", "drivingCamFOV", f"{fov:.6f}")
+    return {"fullscreen": False, "width": w, "height": h, "monitors": n, "fov": fov, "standard": key,
+            "label": label}
 
 
 class Cancelled(Exception):
@@ -135,7 +170,10 @@ class Run:
     def __init__(self, settings, passes=3, seconds=45, warmup=30, nickname="", ini_path=None, status=print,
                  test_mode="standard", scene=None, scene_list=None):
         self.settings = {k: str(v) for k, v in settings.items()}
-        self.test_mode = test_mode if test_mode in ("standard", "mine") else "standard"
+        # "mine" or one of STANDARDS (plain "standard" = the 1080p standard)
+        test_mode = "1080p" if test_mode == "standard" else test_mode
+        self.standard = test_mode if test_mode in STANDARDS else None
+        self.test_mode = "standard" if self.standard else "mine"
         self.scene_list = scene_list or scenes.load(refresh=False)
         self.scene = scene or self.scene_list[0]
         self.passes, self.seconds, self.warmup = passes, seconds, warmup
@@ -163,12 +201,15 @@ class Run:
     def backup_and_apply(self):
         if not self.ini_path.exists():
             raise BenchError(f"Couldn't find iRacing's graphics settings at {self.ini_path}")
+        if self.standard and not standard_fits(self.standard):
+            raise BenchError(f"The {STANDARDS[self.standard][0]} test doesn't fit on your screens. "
+                             "Pick a smaller standard or My own screens.")
         BACKUPS.mkdir(parents=True, exist_ok=True)
         self.backup = BACKUPS / f"rendererDX11Monitor_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
         shutil.copy2(self.ini_path, self.backup)
         marker = {"ini": str(self.ini_path), "backup": str(self.backup), "pid": os.getpid()}
         self.app_ini, self.app_backup = self.ini_path.parent / "app.ini", None
-        if self.test_mode == "standard" and self.app_ini.exists():      # the view angle lives in app.ini
+        if self.standard and self.app_ini.exists():      # the view angle lives in app.ini
             self.app_backup = BACKUPS / f"app_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
             shutil.copy2(self.app_ini, self.app_backup)
             marker.update(app_ini=str(self.app_ini), app_backup=str(self.app_backup))
@@ -179,14 +220,11 @@ class Run:
                         for k in ("VidMemToUseMB", "SysMemToUseMB", "NumMultiGPUs", "VRMode")}
         missing = ini.apply(self.settings)
         self.test_display = self.user_display
-        if self.test_mode == "standard":
-            self.test_display = standard_display(ini)
-            if self.app_backup:
-                app = Ini(self.app_ini)
-                self.user_fov = app.section("View").get("drivingCamFOV", ("", ""))[0]
-                app.set("View", "drivingCamFOV", f"{STANDARD_FOV:.6f}")
+        if self.standard:
+            app = Ini(self.app_ini) if self.app_backup else None
+            self.test_display = standard_display(ini, app, self.standard)
+            if app is not None:
                 app.save()
-                self.test_display["fov"] = STANDARD_FOV
         ini.save()
         self.applied_ini = self.work / "rendererDX11Monitor_benchmark.ini"
         shutil.copy2(self.ini_path, self.applied_ini)
@@ -361,6 +399,7 @@ class Run:
             "hardware_settings": self.user_hw,
             "display": self.user_display,
             "test_mode": self.test_mode,
+            "test_standard": self.standard,
             "test_display": self.test_display,
             "system": system,
             "iracing": {"version": system.get("iracing_version"), "cars_in_replay": self.cars},

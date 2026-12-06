@@ -313,15 +313,20 @@ class App(ctk.CTk):
         ctk.CTkLabel(right, text="Pick a scene, then launch its replay in iRacing\nwhen asked. About 5 minutes.",
                      font=font(12), text_color=MUTED, justify="left").pack(anchor="w", padx=20)
         ctk.CTkLabel(right, text="SCREEN", font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=20, pady=(12, 2))
-        self.mode_seg = ctk.CTkSegmentedButton(right, values=list(self.MODES), font=font(13, "bold"), height=32,
-                                               selected_color=BLUE, selected_hover_color="#3d7fe8",
-                                               command=self.mode_changed)
-        self.mode_seg.set("Standard 1080p")
-        self.mode_seg.pack(fill="x", padx=20)
-        self.mode_note = ctk.CTkLabel(right, text="", font=font(11), text_color=MUTED, justify="left", anchor="w",
+        self.mode_menu = ctk.CTkOptionMenu(right, values=list(self.MODES), font=font(13, "bold"), height=34,
+                                           dropdown_font=font(13), fg_color=CARD2, button_color=BLUE,
+                                           button_hover_color="#3d7fe8", text_color=TEXT, dropdown_fg_color=CARD2,
+                                           dropdown_hover_color=LINE, command=self.mode_changed)
+        self.mode_menu.set(self.DEFAULT_MODE)
+        self.mode_menu.pack(fill="x", padx=20)
+        # fixed height, so the panel below doesn't jump when the note changes length
+        note_box = ctk.CTkFrame(right, fg_color="transparent", height=46)
+        note_box.pack(fill="x", padx=20, pady=(4, 0))
+        note_box.pack_propagate(False)
+        self.mode_note = ctk.CTkLabel(note_box, text="", font=font(11), text_color=MUTED, justify="left", anchor="nw",
                                       wraplength=310)
-        self.mode_note.pack(fill="x", padx=20, pady=(4, 0))
-        self.mode_changed("Standard 1080p")
+        self.mode_note.pack(fill="both", expand=True)
+        self.mode_changed(self.DEFAULT_MODE)
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.start)
         self.run_btn.pack(fill="x", padx=20, pady=(14, 0))
@@ -332,9 +337,12 @@ class App(ctk.CTk):
         ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
                       font=font(12), text_color=MUTED, progress_color=ACCENT, switch_width=36, switch_height=18
                       ).pack(anchor="w", padx=20, pady=(10, 0))
-        self.status = ctk.CTkLabel(right, text="Ready.", font=font(13, "bold"), text_color=TEXT, wraplength=310,
-                                   justify="left", anchor="w")
-        self.status.pack(fill="x", padx=20, pady=(16, 4))
+        status_box = ctk.CTkFrame(right, fg_color="transparent", height=40)
+        status_box.pack(fill="x", padx=20, pady=(14, 4))
+        status_box.pack_propagate(False)
+        self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(13, "bold"), text_color=TEXT, wraplength=310,
+                                   justify="left", anchor="sw")
+        self.status.pack(fill="both", expand=True)
         self.bar = ctk.CTkProgressBar(right, height=8, progress_color=ACCENT, fg_color=CARD2)
         self.bar.set(0)
         self.bar.pack(fill="x", padx=20)
@@ -358,13 +366,22 @@ class App(ctk.CTk):
         self.logbox.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         self.logbox.configure(state="disabled")
 
-    MODES = {"Standard 1080p": ("standard", "A 1920x1080 window on your main screen, the same for everyone, "
-                                            "so PCs compare fairly. Your screen setup is put back after."),
-             "My screens": ("mine", "Your own resolution and screens (single, ultrawide or triples). "
-                                    "Goes on the leaderboard with others on the same setup.")}
+    # screen tests: the standards (same window, screens and view angle on every PC) and the user's own setup
+    MODES = {f"Standard {v[0]}": k for k, v in engine.STANDARDS.items()}
+    MODES["My own screens"] = "mine"
+    DEFAULT_MODE = "Standard 1080p 16:9"
 
     def mode_changed(self, label):
-        self.mode_note.configure(text=self.MODES[label][1])
+        key = self.MODES[label]
+        if key == "mine":
+            note = "Your own resolution, screens and view angle. Listed on the leaderboard under Own screens."
+        else:
+            _, w, h, n, fov = engine.STANDARDS[key]
+            note = (f"{w}x{h} window{' over 3 screens' if n == 3 else ''}, {fov}° view, the same on every PC. "
+                    "Your own screen settings are put back after.")
+            if not engine.standard_fits(key):
+                note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
+        self.mode_note.configure(text=note, text_color=ACCENT if note.startswith("Doesn't") else MUTED)
 
     def show_tab(self, g):
         for name, page in self.pages.items():
@@ -445,7 +462,7 @@ class App(ctk.CTk):
         self.run_btn.configure(state="disabled", text="Running...")
         self.stop_btn.configure(state="normal")
         self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
-                                  test_mode=self.MODES[self.mode_seg.get()][0], scene=self.scene,
+                                  test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
                                   scene_list=self.scenes)
         if self.overlay_var.get():
             if self.overlay and self.overlay.winfo_exists():

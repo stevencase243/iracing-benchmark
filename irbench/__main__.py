@@ -1,5 +1,5 @@
 """Command line: python -m irbench [--preset race|low|high] [--set Key=Value ...] [--passes 3]
-[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen standard|mine] [--autolaunch]   (no arguments: open the window)"""
+[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine] [--autolaunch]   (no arguments: open the window)"""
 import json
 import sys
 
@@ -22,7 +22,7 @@ def main(argv):
     preset = opt("--preset", "race")
     passes, seconds, warmup = int(opt("--passes", 3)), int(opt("--seconds", 45)), int(opt("--warmup", 30))
     nick = opt("--nick", "")
-    scene_id, screen = opt("--scene"), opt("--screen", "standard")
+    scene_id, screen = opt("--scene"), opt("--screen", "1080p")
     scene_list = scenes.load()
     scene = next((x for x in scene_list if x["id"] == scene_id), scene_list[0])
     settings = presets.load(preset)["settings"]
