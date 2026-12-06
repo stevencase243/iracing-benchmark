@@ -280,16 +280,24 @@ class App(ctk.CTk):
                                                   scrollbar_button_color=LINE, scrollbar_button_hover_color=DIM)
         self.scene_strip.pack(fill="x", pady=(6, 10))
         self.draw_scenes()
-        ctk.CTkLabel(mid, text="Graphics settings", font=font(22, "bold"), text_color=TEXT).pack(anchor="w")
+        gh = ctk.CTkFrame(mid, fg_color="transparent")
+        gh.pack(fill="x")
+        ctk.CTkLabel(gh, text="Graphics settings", font=font(22, "bold"), text_color=TEXT).pack(side="left")
+        self.view_seg = ctk.CTkSegmentedButton(gh, values=["Main", "Advanced"], font=font(13, "bold"), height=32,
+                                               selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                                               unselected_color=CARD2, unselected_hover_color=LINE, fg_color=CARD2,
+                                               command=self.show_view)
+        self.view_seg.pack(side="right")
+        self.adv_note = ctk.CTkLabel(gh, text="", font=font(12, "bold"), text_color=ACCENT)
+        self.adv_note.pack(side="right", padx=(0, 10))
         ctk.CTkLabel(mid, text="Used only for the benchmark. Your own iRacing settings aren't touched.",
                      font=font(12), text_color=MUTED).pack(anchor="w", pady=(0, 6))
-        # category buttons (CTkTabview's own clip bold labels on scaled displays), then one page per category
-        bar = ctk.CTkFrame(mid, fg_color="transparent")
-        bar.pack(fill="x", pady=(0, 8))
+        # Advanced: category buttons (CTkTabview's own clip bold labels on scaled displays), one page per category
+        self.adv_bar = bar = ctk.CTkFrame(mid, fg_color="transparent")
         self.tab_btns = {}
         for i, g in enumerate(options.GROUPS):
             short = {"Cars & mirrors": "Cars", "Track & world": "Track", "Shadows & lights": "Lighting",
-                     "Effects & image": "Effects"}.get(g, g)
+                     "Effects & image": "Effects", "Advanced": "Other"}.get(g, g)
             b = ctk.CTkButton(bar, text=short, height=32, corner_radius=16, font=font(13, "bold"), fg_color=CARD2,
                               hover_color=LINE, text_color=TEXT, width=40, command=lambda g=g: self.show_tab(g))
             b.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0))
@@ -298,12 +306,19 @@ class App(ctk.CTk):
         self.tabs = ctk.CTkFrame(mid, fg_color=CARD, corner_radius=14)
         self.tabs.pack(fill="both", expand=True)
         self.pages = {}
-        for g in options.GROUPS:
+        for g in ["Main"] + options.GROUPS:
             sf = ctk.CTkScrollableFrame(self.tabs, fg_color="transparent", scrollbar_button_color=LINE,
                                         scrollbar_button_hover_color=DIM)
             sf.grid_columnconfigure(0, weight=1)
             self.pages[g] = sf
-        self.show_tab(options.GROUPS[0])
+        # Main: the settings that matter most, under small headings (rows are placed by fill())
+        for i, item in enumerate(options.MAIN_LAYOUT):
+            if isinstance(item, tuple):
+                ctk.CTkLabel(self.pages["Main"], text=item[0], font=font(11, "bold"), text_color=DIM, anchor="w"
+                             ).grid(row=i, column=0, sticky="w", padx=4, pady=(14 if i else 2, 2))
+        self.tab = options.GROUPS[0]
+        self.view_seg.set("Main")
+        self.show_view("Main")
 
         # run panel
         right = ctk.CTkFrame(self, fg_color=CARD, corner_radius=14, width=360)
@@ -324,7 +339,7 @@ class App(ctk.CTk):
         note_box.pack(fill="x", padx=20, pady=(4, 0))
         note_box.pack_propagate(False)
         self.mode_note = ctk.CTkLabel(note_box, text="", font=font(11), text_color=MUTED, justify="left", anchor="nw",
-                                      wraplength=310)
+                                      wraplength=285)
         self.mode_note.pack(fill="both", expand=True)
         self.mode_changed(self.DEFAULT_MODE)
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
@@ -383,15 +398,27 @@ class App(ctk.CTk):
                 note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
         self.mode_note.configure(text=note, text_color=ACCENT if note.startswith("Doesn't") else MUTED)
 
+    def show_view(self, view):
+        if view == "Main":
+            self.adv_bar.pack_forget()
+            self.show_page("Main")
+        else:
+            self.adv_bar.pack(fill="x", pady=(0, 8), before=self.tabs)
+            self.show_tab(self.tab)
+
     def show_tab(self, g):
+        self.tab = g
+        self.show_page(g)
+        for name, b in self.tab_btns.items():
+            b.configure(fg_color=ACCENT if name == g else CARD2, hover_color=ACCENT_HOVER if name == g else LINE,
+                        text_color="#111111" if name == g else TEXT)
+
+    def show_page(self, g):
         for name, page in self.pages.items():
             if name == g:
                 page.pack(fill="both", expand=True, padx=10, pady=10)
             else:
                 page.pack_forget()
-        for name, b in self.tab_btns.items():
-            b.configure(fg_color=ACCENT if name == g else CARD2, hover_color=ACCENT_HOVER if name == g else LINE,
-                        text_color="#111111" if name == g else TEXT)
 
     def section(self, parent, text):
         ctk.CTkLabel(parent, text=text, font=font(11, "bold"), text_color=DIM).pack(anchor="w", padx=24, pady=(22, 6))
@@ -407,9 +434,14 @@ class App(ctk.CTk):
         keys = sorted(settings, key=lambda k: (order.index(k) if k in order else 999, k.lower()))
         for k in keys:
             if k not in self.rows:
-                page = self.pages[options.info(k)[1]]
-                r = Row(page, self, k)
-                r.grid(row=len(page.winfo_children()), column=0, sticky="ew", pady=1)
+                if k in options.MAIN:
+                    page = self.pages["Main"]
+                    r = Row(page, self, k)
+                    r.grid(row=options.MAIN_LAYOUT.index(k), column=0, sticky="ew", pady=1)
+                else:
+                    page = self.pages[options.info(k)[1]]
+                    r = Row(page, self, k)
+                    r.grid(row=len(page.winfo_children()), column=0, sticky="ew", pady=1)
                 self.rows[k] = r
             self.rows[k].set(settings[k])
         self.changed()
@@ -422,6 +454,9 @@ class App(ctk.CTk):
         n = sum(1 for k, r in self.rows.items() if str(self.base["settings"].get(k)) != r.value)
         self.kind.configure(text=f"●  Leaderboard: {kind}" + (f"   ({n} changed)" if n else ""),
                             text_color=GOOD if kind != "Custom" else ACCENT)
+        adv = sum(1 for k, r in self.rows.items() if k not in options.MAIN
+                  and str(self.base["settings"].get(k)) != r.value)
+        self.adv_note.configure(text=f"{adv} advanced setting{'s' if adv != 1 else ''} changed" if adv else "")
 
     def save_profile(self):
         PROFILES.mkdir(parents=True, exist_ok=True)

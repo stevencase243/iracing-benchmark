@@ -117,3 +117,18 @@ for _k in ["LODPctDynoMax", "LODPctDynoMin", "LODPctDynoMirrorsMax", "LODPctDyno
 def info(key):
     """(label, group, kind, note) for any option."""
     return OPTIONS.get(key, (key, "Advanced", NUM, ""))
+
+
+# The main screen: the settings that change fps the most (from sweeping them one at a time on a 60-car
+# night replay) plus the image-quality basics. Everything else is behind Advanced.
+MAIN_LAYOUT = [
+    ("CARS",),
+    "MaxCarsToDraw", "MaxCarsToDrawInMirrors", "MaxCockpitMirrors", "CarDetail",
+    ("SHADOWS AND LIGHTS",),
+    "DNSMEnable", "DynamicShadowMaps", "ShadowDetail", "HeadlightLevel",
+    ("TRACK DETAIL",),
+    "ObjectDetail", "GrandstandDetail", "WeekendDetail",
+    ("IMAGE",),
+    "AntiAliasMethod", "MSAASamples", "ResolutionScaling", "ShaderQuality", "SSAO", "SSRLevel", "ParticleDetail",
+]
+MAIN = [k for k in MAIN_LAYOUT if isinstance(k, str)]
