@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
 
-from . import engine, options, presets, scenes, upload
+from . import engine, estimate, options, presets, scenes, upload
 from . import cputemp
 from .overlay import Overlay
 
@@ -30,6 +30,7 @@ ACCENT = "#ff5a1f"
 ACCENT_HOVER = "#ff7a45"
 BLUE = "#2f6fdb"
 GOOD = "#3ccf7a"
+BAD = "#ff6b6b"
 
 
 def font(size=13, weight="normal"):
@@ -52,6 +53,8 @@ class Row(ctk.CTkFrame):
         ctk.CTkLabel(top, text=label, font=font(13, "bold"), text_color=TEXT).pack(side="left")
         self.dot = ctk.CTkLabel(top, text="", font=font(11, "bold"), text_color=ACCENT)
         self.dot.pack(side="left", padx=(8, 0))
+        self.est = ctk.CTkLabel(top, text="", font=font(11, "bold"), text_color=MUTED)
+        self.est.pack(side="left", padx=(8, 0))
         sub = note or ("" if kind[0] in ("switch", "choice") else app.descr.get(key, ""))
         ctk.CTkLabel(left, text=(f"{sub}   [{key}]" if sub else key), font=font(11), text_color=DIM,
                      wraplength=300, justify="left", anchor="w").pack(anchor="w", fill="x")
@@ -134,6 +137,19 @@ class Row(ctk.CTkFrame):
             self.set(base)
             self.app.changed()
 
+    def show_estimate(self, est, settings):
+        """fps this setting's change adds or costs, against the value it had in the last run."""
+        if est is None or not estimate.known(self.key) or self.key not in est.base \
+                or est.base[self.key] == self.value:
+            self.est.configure(text="")
+            return
+        d = est.delta(settings, self.key)
+        rough = "" if self.key in estimate.MEASURED else " (rough)"
+        if abs(d) < 0.1:
+            self.est.configure(text=f"≈ no fps change{rough}", text_color=MUTED)
+        else:
+            self.est.configure(text=f"≈ {d:+.1f} fps{rough}".replace("-", "−"), text_color=GOOD if d > 0 else BAD)
+
     def mark(self):
         base = self.app.base["settings"].get(self.key)
         diff = base is not None and str(base) != self.value
@@ -169,12 +185,14 @@ class App(ctk.CTk):
         except OSError:
             self.descr = {}
         self.rows = {}
+        self.est = None
         self.overlay = None
         self.base = presets.load("race")
         self.scenes = scenes.load(refresh=False)
         self.scene = self.scenes[0]
         self.build()
         self.load_preset("race")
+        self.load_estimator()
         msg = engine.restore_pending()
         if msg:
             self.log(msg)
@@ -219,6 +237,7 @@ class App(ctk.CTk):
             return                                 # not while a test is running
         self.scene = sc
         self.draw_scenes()
+        self.load_estimator()
 
     # ---------- layout ----------
     def build(self):
@@ -290,8 +309,12 @@ class App(ctk.CTk):
         self.view_seg.pack(side="right")
         self.adv_note = ctk.CTkLabel(gh, text="", font=font(12, "bold"), text_color=ACCENT)
         self.adv_note.pack(side="right", padx=(0, 10))
-        ctk.CTkLabel(mid, text="Used only for the benchmark. Your own iRacing settings aren't touched.",
-                     font=font(12), text_color=MUTED).pack(anchor="w", pady=(0, 6))
+        sub = ctk.CTkFrame(mid, fg_color="transparent")
+        sub.pack(fill="x", pady=(0, 6))
+        ctk.CTkLabel(sub, text="Used only for the benchmark. Your own iRacing settings aren't touched.",
+                     font=font(12), text_color=MUTED).pack(side="left")
+        self.est_total = ctk.CTkLabel(sub, text="", font=font(12, "bold"), text_color=MUTED)
+        self.est_total.pack(side="right")
         # Advanced: category buttons (CTkTabview's own clip bold labels on scaled displays), one page per category
         self.adv_bar = bar = ctk.CTkFrame(mid, fg_color="transparent")
         self.tab_btns = {}
@@ -397,6 +420,8 @@ class App(ctk.CTk):
             if not engine.standard_fits(key):
                 note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
         self.mode_note.configure(text=note, text_color=ACCENT if note.startswith("Doesn't") else MUTED)
+        if hasattr(self, "est_total"):
+            self.load_estimator()
 
     def show_view(self, view):
         if view == "Main":
@@ -457,6 +482,42 @@ class App(ctk.CTk):
         adv = sum(1 for k, r in self.rows.items() if k not in options.MAIN
                   and str(self.base["settings"].get(k)) != r.value)
         self.adv_note.configure(text=f"{adv} advanced setting{'s' if adv != 1 else ''} changed" if adv else "")
+        self.update_estimates()
+
+    # ---------- fps estimates ----------
+    def load_estimator(self):
+        """Start the estimates from the newest run for this scene and screen test (or any run if there's none)."""
+        mode = self.MODES[self.mode_menu.get()]
+        best, fallback = estimate.latest(self.scene["id"], "mine" if mode == "mine" else "standard",
+                                         None if mode == "mine" else mode)
+        r = best or fallback
+        self.est, self.est_from = None, ""
+        if r:
+            sc = next((x for x in self.scenes if x["id"] == r.get("replay")), None) or r.get("scene")
+            try:
+                self.est = estimate.Estimator(r, sc)
+            except (KeyError, TypeError, ZeroDivisionError):
+                self.est = None
+            if self.est and not best:
+                self.est_from = " (from a run on another scene or screen)"
+        self.update_estimates()
+
+    def update_estimates(self):
+        if not hasattr(self, "est_total"):
+            return
+        cur = self.current()
+        for r in self.rows.values():
+            r.show_estimate(self.est, cur)
+        if self.est is None:
+            self.est_total.configure(text="Run a benchmark to see fps estimates for each setting", text_color=DIM)
+            return
+        fps0 = self.est.fps0
+        new = self.est.fps(cur)
+        if abs(new - fps0) < 0.1:
+            text = f"Last run {fps0:.1f} fps{self.est_from}"
+        else:
+            text = f"Estimated ≈ {new:.0f} fps  ·  last run {fps0:.1f}{self.est_from}"
+        self.est_total.configure(text=text, text_color=TEXT if abs(new - fps0) >= 0.1 else MUTED)
 
     def save_profile(self):
         PROFILES.mkdir(parents=True, exist_ok=True)
@@ -552,6 +613,7 @@ class App(ctk.CTk):
                     self.bar.set(1)
                     self.status.configure(text="Done. Submit your result if you'd like to share it.")
                     self.submit_btn.configure(state="normal")
+                    self.load_estimator()
                 if "result" in s or s.get("end"):
                     self.run_obj = None
                     self.run_btn.configure(state="normal", text="▶  Run benchmark")
