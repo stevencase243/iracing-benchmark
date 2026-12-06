@@ -5,6 +5,7 @@ import time
 import customtkinter as ctk
 from PIL import Image
 
+from .hotkey import LABEL as STOP_KEY
 from .livestats import Stats
 
 BG = "#0c0e13"
@@ -67,6 +68,9 @@ class Overlay(ctk.CTkToplevel):
         ctk.CTkLabel(head, text="  iRacing Benchmark", font=_f(13, "bold"), text_color=TEXT).pack(side="left")
         ctk.CTkButton(head, text="✕", width=24, height=24, fg_color="transparent", hover_color=CARD,
                       text_color=MUTED, font=_f(12), command=self.withdraw).pack(side="right")
+        self.stop_btn = ctk.CTkButton(head, text="Stop test", width=74, height=24, fg_color=CARD, hover_color=HOT,
+                                      text_color=TEXT, font=_f(11, "bold"), command=self._stop)
+        self.stop_btn.pack(side="right", padx=(0, 6))
         for w in (box, head):                       # drag the overlay anywhere
             w.bind("<ButtonPress-1>", self._grab)
             w.bind("<B1-Motion>", self._drag)
@@ -102,6 +106,11 @@ class Overlay(ctk.CTkToplevel):
     def _drag(self, e):
         self.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
 
+    def _stop(self):
+        stop = getattr(self.master, "stop", None)
+        if stop:
+            stop()
+
     # ---------- updates from the run ----------
     def status(self, s):
         """Feed every status message from the run here."""
@@ -111,14 +120,21 @@ class Overlay(ctk.CTkToplevel):
             self.stage, self.stage_t = step, time.monotonic()
             self.fps_samples = []
             self.fps_live = True
+        if s.get("stopping"):
+            self.stopping, self.fps_live, self.stage = True, False, None
+            self.stop_btn.configure(state="disabled", text="Stopping")
+            self.show("Stopping the test...", "Closing iRacing and putting your own settings back.", None)
+            return
+        if getattr(self, "stopping", False) and not msg.startswith(("Stopped", "Problem", "Your own")):
+            return
         if "Open iRacing" in msg:
             title = s.get("scene") or "the benchmark replay"
             self.show(f"Open iRacing ▸ Replays ▸ click Launch on\n'{title}'",
-                      "The test takes over once it loads. Hands off after that.", 0.08)
+                      f"The test takes over once it loads. Hands off after that. {STOP_KEY} stops it.", 0.08)
         elif s.get("loading"):
             self.show("Replay is loading in iRacing...", "Hands off: the test takes over once it has loaded.", 0.12)
         elif "replay loaded" in msg:
-            self.show("Replay loaded. Hands off: the test is driving.", "Don't touch iRacing until it's finished.", 0.2)
+            self.show("Replay loaded. Hands off: the test is driving.", f"Don't touch iRacing until it's finished. {STOP_KEY} stops the test.", 0.2)
             self.fps_live = True
         elif "Warm-up" in msg:
             self.show("Warm-up lap", "Letting everything load in. Not measured.", None)
@@ -129,15 +145,18 @@ class Overlay(ctk.CTkToplevel):
             self.fps_live, self.stage = False, None
             self.show("Finished measuring. Closing iRacing...", "Putting your own settings back.", 0.95)
         elif msg.startswith("Done:"):
+            self.stop_btn.pack_forget()
             self.show("Done! " + msg[6:], "Back in the benchmark window you can submit your result.", 1.0)
             self.after(15000, self.destroy)
         elif msg.startswith("Problem"):
             self.fps_live, self.stage = False, None
+            self.stop_btn.pack_forget()
             self.bar.configure(progress_color=HOT)
             self.show("Test stopped: " + msg[len("Problem: "):],
                       "Your own iRacing settings are back. Fix that, then press Run benchmark to try again.", None)
         elif msg.startswith("Stopped"):
             self.fps_live, self.stage = False, None
+            self.stop_btn.pack_forget()
             self.show("Test stopped.", "Your own iRacing settings are back.", None)
             self.after(8000, self.destroy)
         elif "close the iRacing sim" in msg:

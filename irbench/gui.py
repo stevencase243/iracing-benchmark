@@ -13,6 +13,7 @@ from PIL import Image
 
 from . import engine, estimate, inifile, options, presets, scenes, upload
 from . import cputemp
+from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
 
 PROFILES = engine.APPDATA / "profiles"
@@ -468,7 +469,7 @@ class App(ctk.CTk):
         self.run_btn = ctk.CTkButton(right, text="▶  Run benchmark", height=48, corner_radius=12, font=font(16, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.start)
         self.run_btn.pack(fill="x", padx=20, pady=(14, 0))
-        self.stop_btn = ctk.CTkButton(right, text="Stop", height=32, font=font(13), fg_color=CARD2, hover_color=LINE,
+        self.stop_btn = ctk.CTkButton(right, text=f"Stop   ({STOP_KEY} works in iRacing too)", height=32, font=font(13), fg_color=CARD2, hover_color=LINE,
                                       text_color=TEXT, state="disabled", command=self.stop)
         self.stop_btn.pack(fill="x", padx=20, pady=(8, 0))
         self.overlay_var = tk.BooleanVar(value=True)
@@ -785,6 +786,7 @@ class App(ctk.CTk):
         self.bar.set(0)
         self.run_btn.configure(state="disabled", text="Running...")
         self.stop_btn.configure(state="normal")
+        self.stop_key = StopKey(lambda: self.q.put({"hotkey": "stop"}))
         self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
                                   test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
                                   scene_list=self.scenes)
@@ -808,14 +810,19 @@ class App(ctk.CTk):
         threading.Thread(target=work, daemon=True).start()
 
     def stop(self):
-        if self.run_obj:
+        if self.run_obj and not self.run_obj.stop_flag.is_set():
             self.run_obj.stop_flag.set()
             self.status.configure(text="Stopping and putting your settings back...")
+            self.stop_btn.configure(state="disabled")
+            self.q.put({"msg": "Stopping. Closing iRacing and putting your settings back...", "stopping": True})
 
     def poll(self):
         try:
             while True:
                 s = self.q.get_nowait()
+                if s.get("hotkey") == "stop":
+                    self.stop()
+                    continue
                 if "scenes" in s:
                     self.scenes = s["scenes"]
                     if self.scene["id"] not in [x["id"] for x in self.scenes]:
@@ -846,6 +853,9 @@ class App(ctk.CTk):
                     self.load_estimator()
                 if "result" in s or s.get("end"):
                     self.run_obj = None
+                    if getattr(self, "stop_key", None):
+                        self.stop_key.close()
+                        self.stop_key = None
                     self.run_btn.configure(state="normal", text="▶  Run benchmark")
                     self.stop_btn.configure(state="disabled")
         except queue.Empty:
