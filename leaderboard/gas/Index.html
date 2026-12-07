@@ -187,6 +187,19 @@
   .matrix tr.feat-row td:first-child { font-weight:600; }
   .matrix td.meas { background:var(--accent-soft); }
   .matrix td.meas b { color:var(--accent); }
+  .matrix td.meas2 { background:rgba(61,130,240,.10); cursor:pointer; }
+  .matrix td.meas2 b { color:#8fb8ff; }
+  .matrix td.meas2:hover { background:rgba(61,130,240,.2); }
+  .dlink { cursor:pointer; }
+  .dlink:hover { text-decoration:underline; text-underline-offset:3px; }
+  .dwho { display:flex; align-items:center; gap:14px; }
+  .av.big { width:48px; height:48px; margin:0; vertical-align:middle; }
+  .pch { color:var(--muted); font-weight:500; text-transform:none; letter-spacing:0; margin-left:6px; }
+  .runs { width:100%; border-collapse:collapse; font-size:13px; }
+  .runs th, .runs td { padding:8px 10px; text-align:left; white-space:nowrap; }
+  .runs .n { text-align:right; }
+  .runs b.fast { color:var(--accent); }
+  .runs .dim { color:var(--dim); }
   .matrix .mk, .matrix .lim { font-size:11px; margin-left:4px; }
   .matrix .mk { color:var(--dim); }
   .dbody .fine { margin-top:10px; }
@@ -289,7 +302,15 @@ const sceneOf = id => SCENES.find(x => x.id === id) || {id, short: id};
 // Signed-in runs show the Discord name; older runs show the nickname typed in the app.
 const who = r => r.discord_name || r.nickname || 'Anonymous';
 const av = r => r.avatar && /^https:\/\/cdn\.discordapp\.com\//.test(r.avatar) ? `<img class="av" src="${esc(r.avatar)}" alt="" loading="lazy">` : '';
-const whoPc = r => av(r) + esc(who(r)) + (r.discord_name && r.pc_name ? `<span class="pcn"> · ${esc(r.pc_name)}</span>` : '');
+const isAnon = r => !r.discord_name && (!r.nickname || /^anonymous$/i.test(String(r.nickname).trim()));
+const whoPc = r => (isAnon(r) ? av(r) + esc(who(r)) : `<span class="dlink" data-who="${esc(who(r))}" title="See all of ${esc(who(r))}'s results">${av(r)}${esc(who(r))}</span>`) +
+  (r.discord_name && r.pc_name ? `<span class="pcn"> · ${esc(r.pc_name)}</span>` : '');
+// One PC: the same signed-in person and PC name, or the same nickname, with the same CPU and GPU.
+const pcKey = r => [r.discord_name ? 'd:' + r.discord_name + '|' + (r.pc_name || '') : 'n:' + r.nickname, r.cpu, r.gpu].join('|');
+// Names open that driver's page; a click on a name inside a clickable row does not also open the row.
+function bindNames(root) {
+  root.querySelectorAll('.dlink').forEach(el => el.onclick = e => { e.stopPropagation(); driver(el.dataset.who); });
+}
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const best = rows => rows.reduce((a, r) => (!a || r.avg > a.avg ? r : a), null);
 
@@ -315,6 +336,7 @@ function controls() {
       <span class="f">${fmt(r.avg)}<small>fps</small></span></button>`).join('')}</div></div>` : ''}`;
   $('hero').querySelectorAll('.scene').forEach(b => b.onclick = () => { replay = b.dataset.id; controls(); draw(); });
   $('hero').querySelectorAll('.lrow').forEach(b => b.onclick = () => { screen = b.dataset.s; preset = b.dataset.p; controls(); draw(); });
+  bindNames($('hero'));
 
   // 1. screen: one list, grouped like the app
   const n = s => onScene.filter(r => r.screen === s).length;
@@ -372,6 +394,7 @@ function draw() {
   const rows = base.filter(match);
   const ests = estimatedRows(base).filter(match);
   summary(base);
+  bindNames($('summary'));
   $('btitle').textContent = 'Results';
   $('bsub').textContent = `${boardTitle(screen)} · ${preset} · ${sceneOf(replay).short} · ${plural(rows.length, 'result')}`;
   if (!rows.length && !ests.length) {
@@ -399,7 +422,8 @@ function draw() {
       <td class="n hide-m">${fmt(r.cpu_ms)}</td><td class="n hide-m">${fmt(r.gpu_ms)}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
       ${hw(r)}${r.vr ? `<td class="hide-m disp">VR headset<span class="scr">${esc([r.vr.runtime, r.vr.scale ? r.vr.scale + '% scale' : ''].filter(Boolean).join(' · ') || 'headset')}</span></td>` : disp(m[1], m[2], r.monitors, r.own)}</tr>`; }).join('') + '</tbody></table></div>';
-  document.querySelectorAll('[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
+  $('out').querySelectorAll('[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
+  bindNames($('out')); bindNames($('summary'));
 }
 
 function kv(o, cls='') {
@@ -451,7 +475,7 @@ function project(src, dims, p) {
 // closest run on this scene (same preset first, then the same screen size, then the same number of screens).
 function estimatedRows(base) {
   if (!$('showest').checked || !DIMS[screen]) return [];
-  const key = r => [r.nickname, r.cpu, r.gpu].join('|');
+  const key = pcKey;
   const have = new Set(base.map(key)), best = {};
   all.filter(r => r.replay === replay && r.screen !== VR && !(r.preset === preset && r.screen === screen)).forEach(r => {
     const k = key(r);
@@ -468,7 +492,7 @@ function estimatedRows(base) {
   return Object.values(best);
 }
 // The detail view: this PC on every standard test and preset.
-function matrix(r, sc, cpu, gpu, d) {
+function matrix(r, sc, cpu, gpu, d, me) {
   if (!sc.avg_fps || !gpu || !d || !d.width) return '';
   const p0 = r.preset === 'Race' ? 'Medium' : r.preset;
   const src = {avg: sc.avg_fps, cpu_ms: cpu, gpu_ms: gpu, dims: [d.width, d.height, d.monitors || 1], preset: p0, replay: r.replay};
@@ -478,14 +502,20 @@ function matrix(r, sc, cpu, gpu, d) {
     : SCREENS.find(x => DIMS[x].join() === [d.width, d.height, d.monitors || 1].join()) || null;
   const rows = SCREENS.filter(x => DIMS[x]).map(x => [x, DIMS[x]]);
   if (!mine) rows.unshift([`Own setup ${setupName(d.width, d.height, d.monitors)}`, src.dims]);
+  // this PC's other runs on this scene: a real result beats an estimate
+  const mineRuns = me ? all.filter(x => x !== me && pcKey(x) === pcKey(me) && x.replay === me.replay && !x.vr) : [];
+  const real = (name, dims, p) => best(mineRuns.filter(x => x.preset === p &&
+    (DIMS[name] ? x.screen === name : !DIMS[x.screen] && (resDims(x) || []).join() === dims.join())));
   const cell = (name, dims, p) => {
-    if ((name === mine || (!mine && dims === src.dims)) && p === p0) return `<td class="meas"><b>${fmt(sc.avg_fps)}</b> <span class="mk">measured</span></td>`;
+    if ((name === mine || (!mine && dims === src.dims)) && p === p0) return `<td class="meas"><b>${fmt(sc.avg_fps)}</b> <span class="mk">this run</span></td>`;
+    const m = real(name, dims, p);
+    if (m) return `<td class="meas2" data-fp="${esc(m.fingerprint)}" title="Open this run"><b>${fmt(m.avg)}</b> <span class="mk">measured</span></td>`;
     const e = project(src, dims, p);
     return e ? `<td><b>${e.mark}${fmt(e.fps, 0)}</b> <span class="lim ${e.lim}">${e.lim}</span></td>` : '<td>–</td>';
   };
-  return `<div class="sect wide"><h3>Estimated fps on every test</h3><table class="matrix"><thead><tr><th>Screen test</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+  return `<div class="sect wide"><h3>This PC on every test</h3><table class="matrix"><thead><tr><th>Screen test</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>
     ${rows.map(([name, dims]) => `<tr class="${FEATURED[name] ? 'feat-row' : ''}"><td>${esc(shortScreen(name))}</td>${cols.map(c => cell(name, dims, c)).join('')}</tr>`).join('')}</tbody></table>
-    <p class="fine">Worked out from this run's CPU and GPU time per frame. CPU time barely changes with resolution and GPU time grows with the pixels; each preset's cost comes from sweeping the settings one at a time on a reference PC, scaled to this one. iRacing draws one view per screen, so from ${src.dims[2] > 1 ? 'triples to one screen the real fps should be at least this (≥)' : 'one screen to triples the real fps should be at most this (≤)'}. Estimates, not measurements.</p></div>`;
+    <p class="fine">Measured cells are this PC's own runs on this scene; click one to open it. The rest are worked out from this run's CPU and GPU time per frame. CPU time barely changes with resolution and GPU time grows with the pixels; each preset's cost comes from sweeping the settings one at a time on a reference PC, scaled to this one. iRacing draws one view per screen, so from ${src.dims[2] > 1 ? 'triples to one screen the real fps should be at least this (≥)' : 'one screen to triples the real fps should be at most this (≤)'}. Estimates, not measurements.</p></div>`;
 }
 
 function details(fp) {
@@ -499,14 +529,14 @@ function details(fp) {
     const ft = sc.avg_fps ? 1000 / sc.avg_fps : 0, cpu = sc.cpu_ms || median(passes.map(x => x.cpu_ms)), gpu = sc.gpu_ms || median(passes.map(x => x.gpu_ms));
     const mx = Math.max(ft, cpu || 0, gpu || 0, 1);
     $('dbox').innerHTML = `<button class="close" onclick="$('detail').style.display='none'">✕</button>
-      <div class="dhead"><div><h2>${esc(r.discord_name || r.nickname || 'Anonymous')}${r.pc_name ? ` <span style="color:var(--muted);font-weight:500;font-size:15px">· ${esc(r.pc_name)}</span>` : ''}</h2>
+      <div class="dhead"><div><h2>${(() => { const me = all.find(x => x.fingerprint === fp); return me ? whoPc(me) : esc(r.discord_name || r.nickname || 'Anonymous'); })()}</h2>
         <div class="sub">${esc((SCENES.find(x => x.id === r.replay) || {}).short || r.replay)} · ${esc(r.preset === 'Race' ? 'Medium' : r.preset)} preset · ${esc(String(r.time_utc || '').slice(0, 10))} · app ${esc(r.app_version)}</div></div>
         <div style="text-align:right"><div class="big num">${fmt(sc.avg_fps)}<small> fps</small></div><div class="sub">${fmt(sc.low1_fps)} 1% low · ${fmt(sc.low01_fps)} 0.1% low</div></div></div>
       <div class="dbody">
         <div class="sect wide"><h3>Passes</h3><div class="passes">${passes.map((x, i) => `<div class="pass"><span>Pass ${i + 1}</span>
           <div class="meter"><i style="width:${(x.avg_fps || 0) / maxp * 100}%"></i></div>
           <span class="nums"><b>${fmt(x.avg_fps)}</b> avg · ${fmt(x.low1_fps)} 1% low</span></div>`).join('')}</div></div>
-        ${matrix(r, sc, cpu, gpu, d)}
+        ${matrix(r, sc, cpu, gpu, d, all.find(x => x.fingerprint === fp))}
         ${r.test_mode === 'vr' ? `<div class="sect"><h3>VR settings</h3>${kv({Runtime: d.runtime || 'Unknown', 'Resolution scale': d.resolution_scale_pct && d.resolution_scale_pct + '%', 'VR mode': d.vr_mode,
           'Foveated outer': d.foveated_outer_pct && d.foveated_outer_pct + '%', 'Foveated inset': d.foveated_inset_pct && d.foveated_inset_pct + '%', 'Eye tracking': d.eye_tracking == null ? '' : String(d.eye_tracking)})}</div>` : ''}
         ${(cpu && gpu) ? `<div class="sect"><h3>Where the frame time goes</h3><div class="bott"><div class="bars">
@@ -527,7 +557,37 @@ function details(fp) {
         <div class="sect wide"><h3>Apps using CPU during the test</h3><div class="apps">${((passes[0] || {}).background || []).map(b => `<span>${esc(b.name)}<b>${fmt(b.cpu_pct)}%</b></span>`).join('') || '<span>None recorded</span>'}</div></div>
         <div class="sect wide"><h3>All graphics settings</h3>${kv(r.settings || {}, 'cols')}</div>
       </div>`;
+    $('dbox').scrollTop = 0;
+    bindNames($('dbox'));
+    $('dbox').querySelectorAll('td[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
   }).getDetails(fp);
+}
+
+// A driver's page: every result of theirs, grouped by PC.
+function driver(name) {
+  const runs = all.filter(r => who(r) === name && !isAnon(r));
+  if (!runs.length) return;
+  const pcs = {};
+  runs.forEach(r => (pcs[pcKey(r)] = pcs[pcKey(r)] || []).push(r));
+  const order = s => { const i = SCREENS.indexOf(s); return s === VR ? 90 : i < 0 ? 50 : i; };
+  const face = runs.find(r => r.avatar) || runs[0];
+  const scenesN = new Set(runs.map(r => r.replay)).size;
+  $('dbox').innerHTML = `<button class="close" onclick="$('detail').style.display='none'">✕</button>
+    <div class="dhead"><div class="dwho">${face.avatar ? av(face).replace('class="av"', 'class="av big"') : ''}<div><h2>${esc(name)}</h2>
+      <div class="sub">${plural(runs.length, 'result')} · ${plural(Object.keys(pcs).length, 'PC')} · ${plural(scenesN, 'scene')}</div></div></div></div>
+    <div class="dbody">${Object.values(pcs).sort((a, b) => b.length - a.length).map(rs => {
+      const r0 = rs[0], fastest = best(rs);
+      rs.sort((a, b) => String(a.replay).localeCompare(String(b.replay)) || order(a.screen) - order(b.screen) || PRESETS.indexOf(a.preset) - PRESETS.indexOf(b.preset));
+      return `<div class="sect wide"><h3>${esc(r0.pc_name || (r0.discord_name ? 'PC' : r0.nickname))} <span class="pch">${esc(short(r0.cpu))} · ${esc(short(r0.gpu))} · ${plural(rs.length, 'result')}</span></h3>
+        <div class="tscroll"><table class="runs"><thead><tr><th>Scene</th><th>Test</th><th>Preset</th><th class="n">Avg fps</th><th class="n">1% low</th><th class="n hide-m">Date</th></tr></thead><tbody>
+        ${rs.map(x => `<tr class="row" data-fp="${esc(x.fingerprint)}"><td>${esc(sceneOf(x.replay).short)}</td><td>${esc(boardTitle(x.screen))}</td>
+          <td><span class="dot" style="--c:${PRESET_COLOR[x.preset] || 'var(--custom)'}"></span> ${esc(x.preset)}</td>
+          <td class="n"><b${x === fastest ? ' class="fast"' : ''}>${fmt(x.avg)}</b></td><td class="n">${fmt(x.low1)}</td><td class="n hide-m dim">${esc(x.received || '')}</td></tr>`).join('')}
+        </tbody></table></div></div>`;
+    }).join('')}</div>`;
+  $('detail').style.display = 'flex';
+  $('dbox').scrollTop = 0;
+  $('dbox').querySelectorAll('tr[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
 }
 
 $('detail').onclick = e => { if (e.target.id === 'detail') e.target.style.display = 'none'; };
