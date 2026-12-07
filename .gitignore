@@ -13,7 +13,7 @@ replays/*.rpy
 new_scenes/
 old/
 _preview/
-screenshots/
+/screenshots/
 
 # personal Apps Script link (clasp); each maintainer has their own
 leaderboard/gas/.clasp.json
