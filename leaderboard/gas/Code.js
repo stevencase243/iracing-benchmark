@@ -169,7 +169,7 @@ function preset_(p) { return p === 'Race' ? 'Medium' : p === 'VR' ? 'Custom' : p
  * Graphics", Intel UHD/Iris) can list that before the real card, so: most video memory first, built-in graphics last.
  */
 function gpusMainFirst_(gpus) {
-  const builtIn = g => /radeon\(tm\) graphics|radeon graphics$|uhd graphics|iris|intel\(r\) graphics|microsoft basic/i.test(String(g.name || ''));
+  const builtIn = g => g.integrated === true || /radeon\(tm\) graphics|radeon graphics$|uhd graphics|iris|intel\(r\) graphics|microsoft basic/i.test(String(g.name || ''));
   return (Array.isArray(gpus) ? gpus.slice() : []).sort((a, b) =>
     (builtIn(a) - builtIn(b)) || ((Number(b.vram_mb) || 0) - (Number(a.vram_mb) || 0)));
 }
