@@ -55,6 +55,18 @@
   .scene img, .scene .noimg { width:52px; height:52px; border-radius:6px; object-fit:cover; display:block; flex:none; background:var(--panel2); }
   .scene b { display:block; font-weight:600; font-size:14px; }
   .scene small { color:var(--muted); font-size:12px; }
+  .latest { margin-top:24px; }
+  .latest .rows { margin-top:8px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .lrow { all:unset; box-sizing:border-box; cursor:pointer; display:grid; grid-template-columns:minmax(0, 1.3fr) minmax(0, 1fr) 84px; gap:14px; align-items:center;
+          width:100%; padding:9px 14px; border-top:1px solid var(--line); font-size:13px; }
+  .lrow:first-child { border-top:0; }
+  .lrow:hover { background:var(--panel2); }
+  .lrow .nm2 { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lrow .sub { display:block; color:var(--dim); font-size:12px; font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lrow .bd { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lrow .bd .dot { margin-right:6px; }
+  .lrow .f { text-align:right; font-weight:700; font-size:15px; font-variant-numeric:tabular-nums; }
+  .lrow .f small { color:var(--dim); font-weight:500; font-size:11px; margin-left:3px; }
 
   .board { padding:22px 22px 20px; display:flex; flex-direction:column; gap:10px; }
   .board h3 { margin:0 0 6px; font-size:20px; font-weight:700; }
@@ -281,6 +293,7 @@ function controls() {
   // scene panel: the chosen scene large, the others as small cards to switch to
   const sc = sceneOf(replay), onScene = all.filter(r => r.replay === replay);
   const top = best(onScene.filter(r => r.screen === screen && r.preset === preset));
+  const latest = onScene.map((r, i) => [r, i]).sort((a, b) => String(b[0].received).localeCompare(String(a[0].received)) || b[1] - a[1]).slice(0, 5).map(x => x[0]);
   const fact = (k, v) => v ? `<div><div class="cap">${k}</div><div class="v">${esc(v)}</div></div>` : '';
   $('hero').innerHTML = `<div class="main">
       ${sc.icon ? `<img class="tile" src="${esc(sc.icon)}" alt="">` : '<div class="tile"></div>'}
@@ -289,8 +302,13 @@ function controls() {
           ${fact('Results on this scene', String(onScene.length))}${fact('Best on this board', top ? fmt(top.avg) + ' fps' : '–')}</div></div></div>
     <div class="pick"><div class="cap">Pick a scene</div><div class="scenes">${SCENES.map(x => `<button class="scene${x.id === replay ? ' on' : ''}" data-id="${esc(x.id)}" title="${esc(x.track)}">
       ${x.icon ? `<img src="${esc(x.icon)}" alt="">` : '<span class="noimg"></span>'}
-      <span><b>${esc(x.short)}</b><small>${plural(all.filter(r => r.replay === x.id).length, 'result')}</small></span></button>`).join('')}</div></div>`;
+      <span><b>${esc(x.short)}</b><small>${plural(all.filter(r => r.replay === x.id).length, 'result')}</small></span></button>`).join('')}</div></div>
+    ${latest.length ? `<div class="latest"><div class="cap">Latest on this scene</div><div class="rows">${latest.map(r => `<button class="lrow" data-s="${esc(r.screen)}" data-p="${esc(r.preset)}">
+      <span><span class="nm2">${esc(who(r))}</span><span class="sub">${esc([short(r.gpu), r.received].filter(Boolean).join(' · '))}</span></span>
+      <span class="bd"><span class="dot" style="--c:${PRESET_COLOR[r.preset] || 'var(--custom)'}"></span>${esc(boardTitle(r.screen))} · ${esc(r.preset)}</span>
+      <span class="f">${fmt(r.avg)}<small>fps</small></span></button>`).join('')}</div></div>` : ''}`;
   $('hero').querySelectorAll('.scene').forEach(b => b.onclick = () => { replay = b.dataset.id; controls(); draw(); });
+  $('hero').querySelectorAll('.lrow').forEach(b => b.onclick = () => { screen = b.dataset.s; preset = b.dataset.p; controls(); draw(); });
 
   // 1. screen: one list, grouped like the app
   const n = s => onScene.filter(r => r.screen === s).length;
