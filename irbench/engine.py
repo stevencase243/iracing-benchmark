@@ -22,7 +22,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -159,6 +159,64 @@ def sim_running():
     out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {SIM}"], capture_output=True, text=True,
                          creationflags=NO_WINDOW).stdout
     return SIM.lower() in out.lower()
+
+
+def _pid(name):
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/FO", "CSV", "/NH"], capture_output=True,
+                         text=True, creationflags=NO_WINDOW).stdout
+    for line in out.splitlines():
+        parts = [x.strip('"') for x in line.split('","')]
+        if len(parts) > 1 and parts[0].lower() == name.lower():
+            try:
+                return int(parts[1])
+            except ValueError:
+                pass
+    return None
+
+
+def _modules(pid):
+    """Lower-case file names of the DLLs a process has loaded (needs this program's admin rights)."""
+    from ctypes import wintypes
+    k32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
+    h = k32.OpenProcess(0x0400 | 0x0010, False, pid)        # QUERY_INFORMATION | VM_READ
+    if not h:
+        return set()
+    try:
+        mods = (wintypes.HMODULE * 1024)()
+        need = wintypes.DWORD()
+        if not psapi.EnumProcessModulesEx(h, ctypes.byref(mods), ctypes.sizeof(mods), ctypes.byref(need), 3):
+            return set()
+        out, name = set(), ctypes.create_unicode_buffer(260)
+        for m in mods[: min(1024, need.value // ctypes.sizeof(wintypes.HMODULE))]:
+            if m and psapi.GetModuleBaseNameW(h, wintypes.HMODULE(m), name, 260):
+                out.add(name.value.lower())
+        return out
+    finally:
+        k32.CloseHandle(h)
+
+
+def _vr_runtime_dll():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Khronos\OpenXR\1") as k:
+            path = winreg.QueryValueEx(k, "ActiveRuntime")[0]
+        lib = json.loads(Path(path).read_text(encoding="utf-8")).get("runtime", {}).get("library_path", "")
+        return Path(lib).name.lower()
+    except (OSError, ValueError):
+        return ""
+
+
+def sim_in_vr():
+    """True if the running sim has started VR (OpenXR or SteamVR loaded), False if it's running without,
+    None if it can't tell (not running, or its DLLs can't be read)."""
+    pid = _pid(SIM)
+    if not pid:
+        return None
+    mods = _modules(pid)
+    if not mods:
+        return None
+    rt = _vr_runtime_dll()
+    return any(m.startswith(("openxr_loader", "libovrrt", "vrclient")) or (rt and m == rt) for m in mods)
 
 
 def open_ui():
@@ -468,8 +526,9 @@ class Run:
                      "Put your headset on; I'll take over once it has loaded.", waiting=True, scene=self.scene["title"],
                      vr=True)
         else:
-            self.say(f"Open iRacing, go to Replays and click Launch on {name}. "
-                     "I'll take over once it has loaded.", waiting=True, scene=self.scene["title"])
+            self.say(f"Open iRacing, go to Replays and click Launch on {name}. Check iRacing's display mode (top "
+                     "right of the iRacing app) is on Monitor, not VR. I'll take over once it has loaded.",
+                     waiting=True, scene=self.scene["title"])
         t0 = time.time()
         loading = False
         while True:
@@ -479,6 +538,10 @@ class Run:
             if not loading and sim_running():          # the sim starts as soon as Launch is clicked
                 loading = True
                 self.say("Replay is loading in iRacing. Hands off from here.", loading=True)
+            if loading and not self.vr and sim_in_vr():
+                # iRacing set to VR reads rendererDX11OpenXR.ini, not the monitor settings this test wrote
+                raise BenchError("iRacing started in VR, so it ignores this screen test's settings. In the iRacing "
+                                 "app, set the display mode (top right) to Monitor, then run the test again.")
             v, info = irsdk.snapshot(())
             if info and irsdk.player(info)[1] is not None and irsdk.cockpit_group(info) is not None                     and sim_running() and irsdk.live():          # ignore leftover data from a closed sim
                 break
