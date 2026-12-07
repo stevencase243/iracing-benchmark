@@ -68,6 +68,53 @@ def _screens():
     return prim, desk
 
 
+def _monitors():
+    """Each screen's rect in real pixels, as (left, top, width, height)."""
+    u = ctypes.windll.user32
+    rects = []
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_void_p)
+
+    def cb(_m, _dc, r, _d):
+        rects.append((r.contents.l, r.contents.t, r.contents.r - r.contents.l, r.contents.b - r.contents.t))
+        return 1
+    old = None
+    try:
+        old = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    except (AttributeError, OSError):
+        pass
+    try:
+        u.EnumDisplayMonitors(None, None, proc(cb), None)
+    except (AttributeError, OSError):
+        return []
+    finally:
+        if old:
+            u.SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
+    return rects
+
+
+def span_origin(w, h, n, monitors):
+    """Top-left of a row of n side-by-side screens that together are exactly w x h, or None.
+    Prefers the row holding the primary screen (the one at 0,0), so an extra desk or dash screen is skipped."""
+    rows = []
+    for first in monitors:
+        row, (x, y, mw, mh) = [first], first
+        while len(row) < n:
+            nxt = next((m for m in monitors if m[0] == x + mw and m[1] == y and m[3] == mh), None)
+            if not nxt:
+                break
+            row.append(nxt)
+            x, mw = nxt[0], nxt[2]
+        if len(row) == n and sum(m[2] for m in row) == w and first[3] == h:
+            rows.append(row)
+    if not rows:
+        return None
+    best = next((r for r in rows if any(m[0] <= 0 < m[0] + m[2] and m[1] <= 0 < m[1] + m[3] for m in r)), rows[0])
+    return best[0][0], best[0][1]
+
+
 def standard_fits(key):
     """True when the standard window fits on this PC's screens."""
     _, w, h, _, _ = STANDARDS[key]
@@ -76,25 +123,28 @@ def standard_fits(key):
 
 
 def standard_display(ini, app, key):
-    """Set a standard test: a fixed-size window centred on the primary screen (kept on the desktop),
-    the screen count, and a fixed view angle."""
+    """Set a standard test: a fixed-size window centred on the primary screen (kept on the desktop), or for
+    triples laid exactly over three side-by-side screens, the screen count, and a fixed view angle."""
     label, w, h, n, fov = STANDARDS[key]
     prim, desk = _screens()
     x = prim[0] + (prim[2] - w) // 2
     y = prim[1] + (prim[3] - h) // 2
     x = min(max(x, desk[0]), desk[0] + desk[2] - w)
     y = min(max(y, desk[1]), desk[1] + desk[3] - h)
-    for k, v in {"fullScreen": 0, "windowedWidth": w, "windowedHeight": h, "windowedXPos": x, "windowedYPos": y,
-                 "windowedMaximized": 0, "windowedAlignment": 0}.items():
-        ini.set("Display", k, v)
-    ini.set("MonitorSetup", "NumMonitors", n)
+    if n > 1:      # triples without Surround: line the window up with the three screens, not the primary one
+        x, y = span_origin(w, h, n, _monitors()) or (x, y)
+    # put(), not set(): a key the user's ini lacks is added, so 3 screens can't be skipped silently
+    keys = [("Display", k, v) for k, v in {"fullScreen": 0, "windowedWidth": w, "windowedHeight": h,
+                                            "windowedXPos": x, "windowedYPos": y, "windowedMaximized": 0,
+                                            "windowedAlignment": 0}.items()]
+    keys.append(("MonitorSetup", "NumMonitors", n))
     if n == 3:
-        for k, v in TRIPLES_GEOMETRY.items():
-            ini.set("MonitorSetup", k, v)
+        keys += [("MonitorSetup", k, v) for k, v in TRIPLES_GEOMETRY.items()]
+    missing = [f"{sec}.{k}" for sec, k, v in keys if ini.put(sec, k, v)]
     if app is not None:
         app.set("View", "drivingCamFOV", f"{fov:.6f}")
     return {"fullscreen": False, "width": w, "height": h, "monitors": n, "fov": fov, "standard": key,
-            "label": label}
+            "label": label, "window_pos": [x, y], "keys_added": missing}
 
 
 class Cancelled(Exception):
