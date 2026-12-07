@@ -29,8 +29,11 @@ function setup_(resolution, monitors) {
 }
 
 /** Which board a run belongs to. Test mode is "standard:<key>", "standard" (the first 1080p test) or "mine". */
+const VR_BOARD = 'VR headset';
+
 function screen_(mode, resolution, monitors) {
   mode = String(mode || '');
+  if (mode === 'vr') return VR_BOARD;
   if (mode === 'standard') return STANDARD_LABELS['1080p'];
   if (mode.indexOf('standard:') === 0 && STANDARD_LABELS[mode.slice(9)]) return STANDARD_LABELS[mode.slice(9)];
   // a run on someone's own screens at exactly a standard test's size counts on that board (its view angle may differ)
@@ -44,6 +47,7 @@ const SAME_AS_STANDARD = {
 
 function isOwn_(mode) {
   mode = String(mode || '');
+  if (mode === 'vr') return false;
   return !(mode === 'standard' || (mode.indexOf('standard:') === 0 && STANDARD_LABELS[mode.slice(9)]));
 }
 
@@ -128,12 +132,13 @@ function doPost(e) {
       if (fps.indexOf(fp) >= 0) return json_({ok: false, error: 'already submitted'});
     }
     const sys = r.system, g = (sys.gpus || [])[0] || {}, d = r.test_display || r.display || {};
-    const mode = r.test_mode === 'standard' ? 'standard:' + (r.test_standard || '1080p') : 'mine';
+    const vr = r.test_mode === 'vr' || d.vr === true;
+    const mode = vr ? 'vr' : r.test_mode === 'standard' ? 'standard:' + (r.test_standard || '1080p') : 'mine';
     sh.appendRow([new Date(), String(r.nickname || 'anonymous').slice(0, 32), r.preset,
       r.score.avg_fps, r.score.low1_fps, r.score.low01_fps, r.score.cpu_ms, r.score.gpu_ms,
       sys.cpu.name, g.name, g.driver_nvidia || g.driver,
       sys.ram ? sys.ram.total_gb + ' GB ' + sys.ram.speed_mts + ' MT/s' : '',
-      d.width + 'x' + d.height, d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
+      vr ? '' : d.width + 'x' + d.height, vr ? '' : d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
       r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode]);
     const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
     const rows = results_().filter(x => x.preset === (r.preset === 'Race' ? 'Medium' : r.preset) && x.replay === r.replay && x.screen === scr);
@@ -159,8 +164,17 @@ function results_() {
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
     replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
     own: isOwn_(row[c('Test mode')]),
-    fingerprint: row[c('Fingerprint')], json: row[c('JSON')]
+    fingerprint: row[c('Fingerprint')], json: row[c('JSON')],
+    vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null
   })).sort((a, b) => b.avg - a.avg);
+}
+
+/** What the page shows for a VR run: the headset runtime and render scale. */
+function vrInfo_(json) {
+  try {
+    const r = JSON.parse(json), d = r.test_display || {};
+    return {runtime: String(d.runtime || ''), scale: d.resolution_scale_pct || '', source: r.fps_source || ''};
+  } catch (err) { return {runtime: '', scale: '', source: ''}; }
 }
 
 /** Called by the page. */
