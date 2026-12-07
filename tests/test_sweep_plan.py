@@ -187,3 +187,43 @@ def test_unknown_scenario_is_refused():
     import pytest
     with pytest.raises(ValueError):
         Planner("heavy", BASE, NIGHT)
+
+
+def run_remaining(base_works, cost, rest=10.85, limit=400):
+    """A remaining sweep where tests other than baselines measure `rest` + cost(changes) ms."""
+    p, seen, works = Planner("remaining", BASE, NIGHT), [], list(base_works)
+    for _ in range(limit):
+        v = p.next_variant()
+        if v is None:
+            return p, seen
+        seen.append(v)
+        w = (works.pop(0) if works else rest) if v["kind"] == "baseline" else rest + cost(v["changes"])
+        p.record(v["id"], meas(w))
+    raise AssertionError("planner never finished")
+
+
+def test_noise_uses_every_baseline():
+    import statistics
+    p, _seen = run_remaining([10.66, 10.99, 10.84, 10.85], lambda c: 0.0)
+    works = [p.results[i]["m"]["work_ms"] for i in p.baselines]
+    assert len(works) >= 4
+    assert abs(p.noise_ms - max(0.15, 2 * 2 ** 0.5 * statistics.stdev(works))) < 1e-9
+    assert p.noise_ms < 0.66                       # the first two alone would say 0.66
+
+
+def test_group_cleared_on_early_noise_is_rechecked_at_the_end():
+    # the afternoon's sweep: one odd baseline made the noise 0.66 ms, so the mirror group's -0.45 ms looked free
+    mirror = lambda c: -0.45 if "VirtualMirrors" in c else 0.0       # whichever way the test changes it
+    p, seen = run_remaining([10.66, 10.99, 10.84, 10.85], mirror)
+    assert p.keys["VirtualMirrors"]["status"] == "active"
+    tested = next(v["changes"]["VirtualMirrors"] for v in seen if "VirtualMirrors" in v["changes"])
+    assert abs(p.costs()["VirtualMirrors"][tested]["d_work_ms"] + 0.45) < 0.05
+    assert seen[-1]["kind"] == "baseline"          # the sweep still ends on the person's own settings
+    assert p.keys["MirrorDetail"]["status"] == "screened"
+
+
+def test_steady_sweep_needs_no_recheck():
+    p, seen = run_remaining([10.85, 10.86], lambda c: 0.0)
+    groups = [v for v in seen if v["kind"] == "group"]
+    assert len(groups) == len({tuple(v["changes"]) for v in groups})     # no group ran twice
+    assert all(p.keys[k]["status"] == "screened" for k in p.keys)

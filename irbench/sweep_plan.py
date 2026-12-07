@@ -9,11 +9,14 @@ baseline run closest to it in time. The planner spends runs where they tell some
 - in a full sweep the remaining settings are screened in groups of 4-6: a group that costs nothing clears all
   its members in one run, one that costs something is halved until the costly members are found;
 - a baseline every 10 runs and one at the end, so drift over a long sweep is measured, not mistaken for cost;
+  the noise is updated from every baseline, and at the end any group cleared on an earlier, wider noise is
+  checked again and opened up if it now stands out;
 - a run that fails is tried once more, then skipped.
 
 The state is plain JSON (to_state / from_state) so a sweep can stop and resume where it left off."""
 import json
 import math
+import statistics
 
 from . import options, sweep_levels as sl
 
@@ -154,9 +157,9 @@ class Planner:
             self.results[variant_id] = {"order": self.order, "m": dict(m), "d": d}
             if meta["role"] == "baseline":
                 self.baselines.append(variant_id)
-                if len(self.baselines) == 2:
-                    a, b = (self.results[i]["m"]["work_ms"] for i in self.baselines)
-                    self.noise_ms = max(MIN_NOISE_MS, 2 * abs(a - b))
+                self._update_noise()
+                if self.final_done and not self.queue and not self._front and not getattr(self, "rechecked", False):
+                    self.recheck()
             elif meta["role"] == "level":
                 ks = self.keys[meta["key"]]
                 ks["points"][meta["level"]] = variant_id
@@ -167,6 +170,37 @@ class Planner:
                     self._process(meta["sibling"], meta["parent_delta"] - d, None)
         self.queue[0:0] = self._front
         self._front = []
+
+    def _update_noise(self):
+        """Noise from every baseline so far: 2 x sqrt(2) x their standard deviation, which for the first two is
+        twice the gap between them; never below MIN_NOISE_MS."""
+        works = [self.results[i]["m"]["work_ms"] for i in self.baselines]
+        if len(works) >= 2:
+            self.noise_ms = max(MIN_NOISE_MS, 2 * math.sqrt(2) * statistics.stdev(works))
+
+    def recheck(self):
+        """At the end, with the noise from every baseline: a group (or single) cleared as costing nothing whose
+        change from its closest baseline is now beyond the noise is opened up and measured after all. Then
+        the sweep ends on one more baseline. Runs once per sweep."""
+        self.rechecked = True
+        for vid, r in sorted(self.results.items(), key=lambda kv: kv[1]["order"]):
+            meta = self.meta[vid]
+            if meta["role"] != "screen" or not all(self.keys[k]["status"] == "screened" for k in meta["keys"]):
+                continue
+            d = self._deltas(vid)["d_work_ms"]
+            if d is not None and abs(d) > self.noise_ms:
+                for k in meta["keys"]:
+                    self.keys[k]["status"] = "pending"
+                r["d"] = d
+                self._process(meta["keys"], d, vid)
+            sib = meta.get("sibling")
+            if sib and d is not None and all(self.keys[k]["status"] == "screened" for k in sib):
+                if abs(meta["parent_delta"] - d) > self.noise_ms:
+                    for k in sib:
+                        self.keys[k]["status"] = "pending"
+                    self._push_front(self._screen(sib))
+        if self._front:
+            self.final_done = False             # what the re-check queued ends on a baseline too
 
     def _rebuild(self, vid):
         """The variant again, for a retry (same id)."""
