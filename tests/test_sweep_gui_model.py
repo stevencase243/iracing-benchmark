@@ -55,3 +55,23 @@ def test_legend_lists_each_setting_once_with_its_options():
     assert cars["options"] == "%s to %s" % sl.slider_range("MaxCarsToDraw")
     obj = next(r for r in rows if r["key"] == "ObjectDetail")
     assert obj["options"] == " / ".join(sweep_gui.level_label("ObjectDetail", v) for v in sl.levels("ObjectDetail"))
+
+
+def test_profile_label_names_date_kind_and_replay():
+    titles = {"daytona-night-dry-v1": "Daytona Night Dry"}
+    old = {"sweep": "2026-12-07_100126_calibration", "scene": "daytona-night-dry-v1"}     # before "scenario" was saved
+    assert sweep_gui.profile_label(old, titles) == "7 Dec 10:01 · Common settings · Daytona Night Dry"
+    both = {"sweep": "2026-12-07_131500_remaining", "scenario": "remaining", "scene": "daytona-night-dry-v1",
+            "merged_from": ["2026-12-07_100126_calibration"]}
+    assert sweep_gui.profile_label(both, titles) == ("7 Dec 13:15 · Remaining settings + common from 7 Dec 10:01 "
+                                                     "· Daytona Night Dry")
+    full = {"sweep": "2026-12-08_010000_full", "scenario": "full", "scene": "unknown-scene"}
+    assert sweep_gui.profile_label(full, titles) == "8 Dec 01:00 · Full sweep · unknown-scene"
+
+
+def test_scene_menu_defaults_to_the_newest_sweeps_replay():
+    scenes = [{"id": "daytona-night-rain-v1", "title": "Rain"}, {"id": "daytona-night-dry-v1", "title": "Dry"}]
+    assert sweep_gui.default_scene_title(scenes, {"scene": "daytona-night-rain-v1"}) == "Rain"
+    assert sweep_gui.default_scene_title(scenes, None) == "Dry"                 # no sweep yet: the usual one
+    assert sweep_gui.default_scene_title(scenes, {"scene": "gone-v1"}) == "Dry"
+    assert sweep_gui.default_scene_title([], None) == ""

@@ -1604,13 +1604,15 @@ class App(ctk.CTk):
         return self.est, ("Measured on a different screen setup from yours, so the fps figures are only a guide. "
                           "Run the benchmark on My own screens for better ones.")
 
-    def recommend(self):
+    def recommend(self, profile=None):
+        """Settings for the fps goal: from the sweep profile given (the Sweep page's pick), else the newest sweep
+        of this scene, else the estimates."""
         try:
             goal = float(self.goal.get())
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
             return
-        profile = estimate.latest_profile(self.scene["id"])
+        profile = profile or estimate.latest_profile(self.scene["id"])
         src = reco_source(profile)
         if profile:
             est, warn = estimate.MeasuredEstimator(profile, self.scene), ""

@@ -84,3 +84,18 @@ def test_latest_profile_prefers_newest_for_scene(tmp_appdata):
     assert estimate.latest_profile("other")["sweep"] == "b"
     assert estimate.latest_profile("missing") is None
     assert estimate.latest_profile()["sweep"] == "c"
+
+
+def test_saved_profiles_lists_every_sweep_newest_first(tmp_appdata):
+    from irbench import sweep
+    now = time.time()
+    for i, (name, scene) in enumerate((("a", NIGHT["id"]), ("b", "other"), ("c", NIGHT["id"]))):
+        d = sweep.SWEEPS / name
+        d.mkdir(parents=True)
+        p = profile()
+        p["scene"], p["sweep"] = scene, name
+        (d / "profile.json").write_text(json.dumps(p))
+        os.utime(d / "profile.json", (now + i, now + i))
+    (sweep.SWEEPS / "broken").mkdir()
+    (sweep.SWEEPS / "broken" / "profile.json").write_text("{not json")
+    assert [p["sweep"] for p in estimate.saved_profiles()] == ["c", "b", "a"]

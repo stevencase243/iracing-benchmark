@@ -36,6 +36,43 @@ def level_label(key, level):
     return str(level)
 
 
+KIND_NAMES = {"calibration": "Common settings", "remaining": "Remaining settings", "full": "Full sweep"}
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def _when_and_kind(sweep_id):
+    """('7 Dec 10:01', 'calibration') from a sweep id like 2026-12-07_100126_calibration."""
+    try:
+        date, clock, kind = sweep_id.split("_", 2)
+        _y, m, d = date.split("-")
+        return f"{int(d)} {MONTHS[int(m) - 1]} {clock[:2]}:{clock[2:4]}", kind
+    except (ValueError, IndexError):
+        return sweep_id, ""
+
+
+def profile_label(profile, scene_titles):
+    """How a saved sweep shows in the picker: when, which settings, and which replay."""
+    when, kind = _when_and_kind(profile.get("sweep", ""))
+    kind = profile.get("scenario") or kind
+    what = KIND_NAMES.get(kind, kind or "Sweep")
+    for other in profile.get("merged_from") or []:
+        o_when, o_kind = _when_and_kind(other)
+        what += f" + {KIND_NAMES.get(o_kind, 'sweep').split()[0].lower()} from {o_when}"
+    scene = profile.get("scene") or ""
+    return f"{when} · {what} · {scene_titles.get(scene, scene)}"
+
+
+def default_scene_title(scenes, newest_profile):
+    """The replay the scene menu starts on: the newest sweep's, so a follow-up sweep (remaining after common)
+    measures the same replay and their results combine; else the usual benchmark replay."""
+    if newest_profile:
+        hit = next((s["title"] for s in scenes if s["id"] == newest_profile.get("scene")), None)
+        if hit:
+            return hit
+    return next((s["title"] for s in scenes if s["id"].startswith(DEFAULT_SCENE)),
+                scenes[0]["title"] if scenes else "")
+
+
 def options_text(key):
     """The levels a setting can take, as the person sees them."""
     from . import sweep_levels as sl
@@ -149,8 +186,8 @@ class SweepPage:
         self.goal.insert(0, str(DEFAULT_GOAL))
         self.goal.pack(side="left", padx=10)
         titles = [s["title"] for s in self.app.scenes]
-        default = next((s["title"] for s in self.app.scenes if s["id"].startswith(DEFAULT_SCENE)),
-                       titles[0] if titles else "")
+        from . import estimate
+        default = default_scene_title(self.app.scenes, estimate.latest_profile())
         self.scene_menu = ctk.CTkOptionMenu(left, values=titles or [""], fg_color=G.CARD2, button_color=G.LINE,
                                             text_color=G.TEXT, width=320)
         self.scene_menu.set(default)
@@ -185,13 +222,37 @@ class SweepPage:
             self.resume_btn.pack(pady=(8, 0), padx=18, anchor="w")
         else:
             self.resume_btn.pack_forget()
-        self.show_profile(estimate.latest_profile())
+        self.profiles = estimate.saved_profiles()
+        chosen = next((p for p in self.profiles if p.get("sweep") == getattr(self, "chosen", None)), None)
+        self.show_profile(chosen or (self.profiles[0] if self.profiles else None))
+
+    def pick(self, label):
+        """Show the sweep picked in the list at the top of the results."""
+        titles = {sc["id"]: sc["title"] for sc in self.app.scenes}
+        p = next((p for p in self.profiles if profile_label(p, titles) == label), None)
+        if p:
+            self.chosen = p.get("sweep")
+            self.show_profile(p)
 
     def show_profile(self, profile):
         G, ctk = self.G, self.ctk
         for w in self.right.winfo_children():
             w.destroy()
         pad = dict(padx=16, anchor="w")
+        profiles = getattr(self, "profiles", [])
+        if profile and profiles:
+            titles = {sc["id"]: sc["title"] for sc in self.app.scenes}
+            row = ctk.CTkFrame(self.right, fg_color="transparent")
+            row.pack(fill="x", padx=16, pady=(14, 0))
+            ctk.CTkLabel(row, text="Showing", font=G.font(12, "bold"), text_color=G.TEXT).pack(side="left")
+            menu = ctk.CTkOptionMenu(row, values=[profile_label(p, titles) for p in profiles], fg_color=G.CARD2,
+                                     button_color=G.LINE, text_color=G.TEXT, width=520, dynamic_resizing=False,
+                                     command=self.pick)
+            menu.set(profile_label(profile, titles))
+            menu.pack(side="left", padx=10)
+            if profile is not profiles[0]:
+                ctk.CTkLabel(row, text="(an older sweep: Find settings uses this one)", font=G.font(11),
+                             text_color=G.DIM).pack(side="left")
         if not profile:
             ctk.CTkLabel(self.right, text="No sweep yet. Start one on the left: the common settings sweep takes "
                          "about 1.5 hours and needs no clicks once it's going.", font=G.font(13), text_color=G.MUTED,
@@ -303,7 +364,7 @@ class SweepPage:
             self.app.scene = sc
         self.app.goal.delete(0, "end")
         self.app.goal.insert(0, self.goal.get())
-        self.app.recommend()
+        self.app.recommend(profile)
 
     # ---------- running ----------
     def _scene(self):
@@ -386,6 +447,7 @@ class SweepPage:
                     self.start_btn.configure(state="normal")
                     self.stop_btn.configure(state="disabled")
                     self.progress.configure(text=s.get("end", "Sweep finished."))
+                    self.chosen = None          # show the sweep that just finished
                     self.refresh()
         except queue.Empty:
             pass

@@ -194,19 +194,23 @@ class MeasuredEstimator:
         return self.fps(settings) - self.fps(s)
 
 
-def latest_profile(scene_id=None):
-    """The newest sweep profile, for this scene when one is given (None if there isn't one)."""
+def saved_profiles():
+    """Every finished sweep's profile, newest first (unreadable ones are skipped)."""
     from . import sweep          # sweep imports this module (through sweep_levels)
     if not sweep.SWEEPS.exists():
-        return None
+        return []
+    out = []
     for f in sorted(sweep.SWEEPS.glob("*/profile.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
-            p = json.loads(f.read_text())
+            out.append(json.loads(f.read_text()))
         except (ValueError, OSError):
             continue
-        if scene_id is None or p.get("scene") == scene_id:
-            return p
-    return None
+    return out
+
+
+def latest_profile(scene_id=None):
+    """The newest sweep profile, for this scene when one is given (None if there isn't one)."""
+    return next((p for p in saved_profiles() if scene_id is None or p.get("scene") == scene_id), None)
 
 
 def latest(scene_id=None, test_mode=None, standard=None):
