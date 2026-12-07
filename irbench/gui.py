@@ -1375,7 +1375,7 @@ class App(ctk.CTk):
 
     # ---------- run ----------
     STAGES = [("Collecting PC info", .03, "Getting ready..."), ("settings applied", .06, None),
-              ("Open iRacing", .08, "Waiting for you: in iRacing, go to Replays and click Launch on the benchmark replay."),
+              ("in iRacing for you", .08, "Launching the replay in iRacing (if it doesn't start, click Launch on it in Replays)."),
               ("Replay is loading", .12, "Replay is loading in iRacing. Hands off from here."),
               ("replay loaded", .2, "Replay loaded. Taking over..."), ("Warm-up", .25, "Warm-up pass (30 s)"),
               ("Measured pass 1", .4, "Measuring: pass 1 of 3"), ("Measured pass 2", .6, "Measuring: pass 2 of 3"),

@@ -411,6 +411,19 @@ def restore_pending():
     return f"Restored your iRacing settings from {m['backup']}"
 
 
+LAUNCH_PS = Path(__file__).resolve().parent / "assets" / "launch_replay.ps1"
+
+
+def launch_replay(file):
+    """'launched', 'nowindow', 'notfound' or 'error'."""
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(LAUNCH_PS),
+                            "-File", file], capture_output=True, text=True, timeout=90, creationflags=0x08000000)
+        return (r.stdout.strip().splitlines() or ["error"])[-1]
+    except (OSError, subprocess.SubprocessError):
+        return "error"
+
+
 class Run:
     def __init__(self, settings, passes=3, seconds=45, warmup=30, nickname="", ini_path=None, status=print,
                  test_mode="standard", scene=None, scene_list=None, base=None):
@@ -431,6 +444,19 @@ class Run:
         self.work = Path(tempfile.mkdtemp(prefix="irbench_"))
 
     # ---------- helpers ----------
+    def auto_launch(self, tries=12):
+        """Press Launch on the scene's replay in the iRacing app, through Windows accessibility (what screen
+        readers use; only the iRacing app window is touched, never the sim). Falls back to the person clicking."""
+        for _ in range(tries):
+            if self.stop_flag.is_set() or sim_running():
+                return
+            r = launch_replay(self.scene["file"])
+            if r == "launched":
+                self.say("Launching the replay in iRacing for you...")
+                return
+            time.sleep(10)          # the iRacing app may still be starting or signing in
+
+
     def say(self, msg, **kw):
         self.status({"time": datetime.now().strftime("%H:%M:%S"), "msg": msg, **kw})
 
@@ -522,13 +548,16 @@ class Run:
                 self.say("Starting the iRacing app for you...")
         except OSError:
             pass
+        threading.Thread(target=self.auto_launch, daemon=True).start()
         if self.vr:
-            self.say(f"Open iRacing, go to Replays and click Launch on {name}, then pick VR (OpenXR) if it asks. "
+            self.say(f"Launching {name} in iRacing for you (or click Launch on it in Replays), then pick VR "
+                     "(OpenXR) if it asks. "
                      "Put your headset on; I'll take over once it has loaded.", waiting=True, scene=self.scene["title"],
                      vr=True)
         else:
-            self.say(f"Open iRacing, go to Replays and click Launch on {name}. Check iRacing's display mode (top "
-                     "right of the iRacing app) is on Monitor, not VR. I'll take over once it has loaded.",
+            self.say(f"Launching {name} in iRacing for you. If it hasn't started in a minute, go to Replays in "
+                     "iRacing and click Launch on it. Check iRacing's display mode (top right of the iRacing app) is "
+                     "on Monitor, not VR. I'll take over once it has loaded.",
                      waiting=True, scene=self.scene["title"])
         t0 = time.time()
         loading = False
