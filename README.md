@@ -54,6 +54,8 @@ This is the main reason the app exists. There are two ways, quick and thorough.
 
 Results are in `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json`.
 
+![Sweep](docs/screenshots/sweep.png)
+
 ## Use your own AI to analyze a run
 
 Every run saves an **analysis bundle**: a zip with every raw log the test recorded and a guide that tells an AI how to read them. You can give it to Claude, ChatGPT, Gemini or any assistant that accepts file uploads, and it can tell you what's limiting your fps and what to try.
