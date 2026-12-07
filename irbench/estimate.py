@@ -90,6 +90,19 @@ def _cost(settings, scene=None):
     return c, g, share
 
 
+_BASE = []
+
+
+def _base():
+    """(cpu ms, gpu ms) of a frame at the reference that no setting in the tables changes: the reference run
+    (Medium-like race settings) less what those settings cost."""
+    if not _BASE:
+        from . import presets
+        c, g, s = _cost(presets.load("medium")["settings"])
+        _BASE.append((max(REF_CPU - c, 4.0), max(REF_GPU / (1 + s) - g, 3.0)))
+    return _BASE[0]
+
+
 class Estimator:
     """Built from one result (a run's JSON). fps(settings) estimates the fps with other settings."""
 
@@ -106,11 +119,15 @@ class Estimator:
         self.cost0 = _cost(self.base, scene)
 
     def fps(self, settings):
+        """Frame time = this PC's speed x (the part no setting changes + what the settings cost), for the CPU
+        and the GPU apart. The speed comes from the run itself, so a heavy run isn't taken for a slow PC."""
         c1, g1, s1 = _cost(settings, self.scene)
         c0, g0, s0 = self.cost0
-        cpu = self.cpu0 + (c1 - c0) * self.cpu0 / REF_CPU
-        k = self.gpu0 / REF_GPU
-        gpu = (self.gpu0 / (1 + s0) - g0 * k + g1 * k) * (1 + s1)
+        bc, bg = _base()
+        kc = self.cpu0 / (bc + c0)
+        kg = self.gpu0 / (1 + s0) / (bg + g0)
+        cpu = kc * (bc + c1)
+        gpu = kg * (bg + g1) * (1 + s1)
         return self.fps0 * max(self.cpu0, self.gpu0) / max(cpu, gpu, 1)
 
     def delta(self, settings, key):
