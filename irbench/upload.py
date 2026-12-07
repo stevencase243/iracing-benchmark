@@ -14,6 +14,8 @@ PAGE_URL = SUBMIT_URL or "https://script.google.com/"
 def submit(result):
     if not SUBMIT_URL:
         return False, "The leaderboard isn't set up yet; your result is saved on this PC."
+    if not (account.discord() or {}).get("token"):
+        return False, "Sign in with Discord to submit (Home, account card). Your result is saved on this PC."
     clean = {k: v for k, v in result.items() if not k.startswith("_")}     # local-only keys, e.g. the file path
     data = json.dumps({**clean, "account": account.for_submit()}).encode()
     req = urllib.request.Request(SUBMIT_URL, data=data, headers={"Content-Type": "text/plain"})

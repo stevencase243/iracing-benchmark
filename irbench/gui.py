@@ -15,6 +15,8 @@ from . import account, charts, engine, estimate, inifile, login, options, preset
 from . import cputemp
 from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
+from . import screen_tiles
+from .screen_tiles import ScreenTiles
 
 PROFILES = engine.APPDATA / "profiles"
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -245,6 +247,7 @@ class App(ctk.CTk):
             pass
         self.q = queue.Queue()
         self.avatar_src, self.avatar_cache = None, {}
+        self.res_icons = {}
         self.run_obj = None
         self.result = None
         try:
@@ -525,19 +528,18 @@ class App(ctk.CTk):
         right = self.card(home, width=430)
         right.grid(row=0, column=1, sticky="nsew")
         right.pack_propagate(False)
-        tk.Label(right, text="Run", font=tkfont(22, "bold"), fg=TEXT, bg=CARD).pack(anchor="w", padx=_px(22), pady=(_px(18), 0))
-        tk.Label(right, text="1. SCREEN", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(22), pady=(_px(14), _px(6)))
-        self.mode_menu = ctk.CTkOptionMenu(right, values=list(self.MODES), font=font(13, "bold"), height=38,
-                                           dropdown_font=font(13), fg_color=CARD2, button_color=CARD2,
-                                           button_hover_color=LINE, text_color=TEXT, dropdown_fg_color=CARD2,
-                                           dropdown_hover_color=LINE, command=self.mode_changed,
-                                           dynamic_resizing=False, corner_radius=8)
+        tk.Label(right, text="1. SCREEN", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(22), pady=(_px(20), _px(6)))
+        self.mode_menu = ScreenTiles(right, self.MODES, self.OWN_SHORT,
+                                     {"card": CARD, "tile": CARD2, "on_bg": "#241a16", "accent": ACCENT, "text": TEXT,
+                                      "muted": MUTED, "dim": DIM, "font": tkfont(10, "bold")},
+                                     self.mode_changed, fits=lambda k: k not in engine.STANDARDS or engine.standard_fits(k))
+        self.mode_menu.modes_source = lambda: self.MODES
         own = engine.screen_setup()
         start_mode = next((lbl for lbl, k in self.MODES.items() if k == own), None) \
             if own and engine.standard_fits(own) else None
         start_mode = start_mode or self.DEFAULT_MODE
         self.mode_menu.set(start_mode)
-        self.mode_menu.pack(fill="x", padx=_px(22))
+        self.mode_menu.pack(fill="x", padx=_px(19))
         note_box = tk.Frame(right, bg=CARD, height=_px(36))
         note_box.pack(fill="x", padx=_px(22), pady=(_px(4), 0))
         note_box.pack_propagate(False)
@@ -580,7 +582,7 @@ class App(ctk.CTk):
 
     def preset_row(self, parent, p):
         color = pcolor(p["name"], MUTED)
-        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=52)
+        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=48)
         row.pack(fill="x", padx=_px(22), pady=(0, _px(6)))
         row.pack_propagate(False)
         inner = tk.Frame(row, bg=CARD2)
@@ -1042,7 +1044,11 @@ class App(ctk.CTk):
         latest[here] = r
         for key in sorted(latest, key=lambda k: order.index(k) if k in order else 99):
             sel = key == here
-            b = ctk.CTkButton(self.res_screens, text=run_screen(latest[key]), height=30, corner_radius=8, anchor="w",
+            ik = (screen_tiles.kind_of(key, self.OWN_SHORT), "#ffffff" if sel else MUTED)
+            if ik not in self.res_icons:
+                self.res_icons[ik] = screen_tiles.icon(ik[0], ik[1], width=26)
+            b = ctk.CTkButton(self.res_screens, text=run_screen(latest[key]), height=32, corner_radius=8, anchor="w",
+                              image=self.res_icons[ik], compound="left",
                               font=font(12, "bold"), fg_color=ACCENT if sel else CARD2,
                               hover_color=ACCENT if sel else LINE, text_color="#ffffff" if sel else TEXT,
                               state="disabled" if sel else "normal", text_color_disabled="#ffffff",
@@ -1420,6 +1426,7 @@ class App(ctk.CTk):
         self.MODES = {k: v for k, v in type(self).MODES.items() if v not in ("mine", "vr")}
         self.MODES[f"My own screens ({short})" if short else "My own screens"] = "mine"
         self.MODES["VR headset"] = "vr"
+        self.mode_menu.own_short = short
         self.mode_menu.configure(values=list(self.MODES))
         own = engine.screen_setup()
         mode = next((lbl for lbl, k in self.MODES.items() if k == own), None)             if own and engine.standard_fits(own) else None
@@ -1638,6 +1645,12 @@ class App(ctk.CTk):
 
     def submit(self):
         if not self.result:
+            return
+        if not (account.discord() or {}).get("token"):
+            if messagebox.askyesno("Sign in to submit", "Results on the leaderboard are tied to a Discord account, "
+                                   "so you need to sign in with Discord before you submit.\n\nSign in now? Your browser "
+                                   "opens; come back here and press Submit again once you're signed in."):
+                self.sign_in()
             return
         if not messagebox.askyesno("Submit", "Send this result to the public leaderboard? It includes your "
                                    "nickname, hardware, settings and the names of apps running during the test."):
