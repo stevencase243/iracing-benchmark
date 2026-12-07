@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import subprocess
 import threading
 import tkinter as tk
 import webbrowser
@@ -933,16 +934,18 @@ class App(ctk.CTk):
         self.spread.pack(fill="x", padx=_px(20), pady=(_px(4), 0))
         bt = tk.Frame(left, bg=CARD)
         bt.pack(side="bottom", fill="x", padx=_px(20), pady=(0, _px(20)), before=head)   # buttons always fit
-        bt.grid_columnconfigure((0, 1), weight=1)
+        bt.grid_columnconfigure((0, 1, 2), weight=1, uniform="bt")
         ctk.CTkButton(bt, text="History", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                       text_color=TEXT, command=lambda: HistoryWindow(self)).grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        ctk.CTkButton(bt, text="Open leaderboard", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
-                      text_color=TEXT, command=lambda: webbrowser.open(upload.PAGE_URL)).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        ctk.CTkButton(bt, text="Analysis files", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=self.open_run_files).grid(row=0, column=1, sticky="ew", padx=4)
+        ctk.CTkButton(bt, text="Leaderboard", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=lambda: webbrowser.open(upload.PAGE_URL)).grid(row=0, column=2, sticky="ew", padx=(4, 0))
         self.submit_btn = ctk.CTkButton(bt, text="Submit to leaderboard", height=40, font=font(14, "bold"), fg_color=BLUE,
                                         hover_color="#3d7fe8", state="disabled", command=self.submit)
-        self.submit_btn.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(_px(8), 0))
+        self.submit_btn.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(_px(8), 0))
         ctk.CTkButton(bt, text="Run again", height=40, font=font(14, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      text_color="#ffffff", command=self.run_again).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(_px(8), 0))
+                      text_color="#ffffff", command=self.run_again).grid(row=2, column=0, columnspan=3, sticky="ew", pady=(_px(8), 0))
 
         right = self.card(page)
         right.grid(row=0, column=2, sticky="nsew")
@@ -1873,6 +1876,14 @@ class App(ctk.CTk):
     def open_results(self):
         engine.RESULTS.mkdir(parents=True, exist_ok=True)
         os.startfile(engine.RESULTS)
+
+    def open_run_files(self):
+        """The results folder in Explorer with the shown run's analysis zip selected, ready to give to an AI."""
+        z = Path((self.result or {}).get("_file", "")).with_suffix(".zip")
+        if (self.result or {}).get("_file") and z.exists():
+            subprocess.Popen(["explorer", "/select,", str(z)])
+        else:
+            self.open_results()
 
     def submit(self):
         if not self.result:
