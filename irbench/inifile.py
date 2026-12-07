@@ -138,6 +138,22 @@ class Ini:
                 return True
         return False
 
+    def put(self, section, key, value):
+        """Like set, but adds the key (and the section) when the file doesn't have it yet. True if it was added."""
+        if self.set(section, key, value):
+            return False
+        nl = "\r\n" if self.lines and self.lines[0].endswith("\r\n") else "\n"
+        last = max((i for sec, i, _ in self._iter() if sec == section), default=None)
+        if last is None:
+            last = next((i for i, ln in enumerate(self.lines) if ln.strip() == f"[{section}]"), None)
+        if last is None:
+            if self.lines and not self.lines[-1].endswith(("\n", "\r")):
+                self.lines[-1] += nl
+            self.lines += [nl, f"[{section}]{nl}"]
+            last = len(self.lines) - 1
+        self.lines.insert(last + 1, f"{key}={value}{nl}")
+        return True
+
     def apply(self, settings):
         """Write {key: value} to both the driving and replay sections, plus the forced options."""
         missing = []

@@ -133,17 +133,18 @@ def standard_display(ini, app, key):
     y = min(max(y, desk[1]), desk[1] + desk[3] - h)
     if n > 1:      # triples without Surround: line the window up with the three screens, not the primary one
         x, y = span_origin(w, h, n, _monitors()) or (x, y)
-    missing = [k for k, v in {"fullScreen": 0, "windowedWidth": w, "windowedHeight": h, "windowedXPos": x,
-                              "windowedYPos": y, "windowedMaximized": 0, "windowedAlignment": 0}.items()
-               if not ini.set("Display", k, v)]
-    ini.set("MonitorSetup", "NumMonitors", n)
+    # put(), not set(): a key the user's ini lacks is added, so 3 screens can't be skipped silently
+    keys = [("Display", k, v) for k, v in {"fullScreen": 0, "windowedWidth": w, "windowedHeight": h,
+                                            "windowedXPos": x, "windowedYPos": y, "windowedMaximized": 0,
+                                            "windowedAlignment": 0}.items()]
+    keys.append(("MonitorSetup", "NumMonitors", n))
     if n == 3:
-        for k, v in TRIPLES_GEOMETRY.items():
-            ini.set("MonitorSetup", k, v)
+        keys += [("MonitorSetup", k, v) for k, v in TRIPLES_GEOMETRY.items()]
+    missing = [f"{sec}.{k}" for sec, k, v in keys if ini.put(sec, k, v)]
     if app is not None:
         app.set("View", "drivingCamFOV", f"{fov:.6f}")
     return {"fullscreen": False, "width": w, "height": h, "monitors": n, "fov": fov, "standard": key,
-            "label": label, "window_pos": [x, y], "display_keys_missing": missing}
+            "label": label, "window_pos": [x, y], "keys_added": missing}
 
 
 class Cancelled(Exception):
