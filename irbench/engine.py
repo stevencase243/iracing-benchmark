@@ -22,7 +22,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -173,6 +173,75 @@ def put_back(pairs, say=None):
                      + str(BACKUPS) + ". Copy it back by hand with iRacing closed.")
 
 
+# ---------- crash check: are the user's files still on a test's settings? ----------
+LAST_RUN = APPDATA / "last_run_settings.json"
+SIG_SECTIONS = ("Display", "MonitorSetup", "Graphics Options")
+
+
+def _values(ini_path, app_path):
+    """{'section/key': value} for the parts of the user's files a run changes."""
+    out = {}
+    try:
+        ini = Ini(ini_path)
+        for sec in SIG_SECTIONS:
+            for k, (v, _c) in ini.section(sec).items():
+                out[f"{sec}/{k}"] = v
+    except OSError:
+        pass
+    try:
+        if app_path and Path(app_path).exists():
+            v = Ini(app_path).section("View").get("drivingCamFOV")
+            if v:
+                out["View/drivingCamFOV"] = v[0]
+    except OSError:
+        pass
+    return out
+
+
+def remember_run(ini_path, backup, app_path, app_backup, user_values):
+    """Note what a run changed (the test's values where they differ from the user's), so a later start can
+    tell if the user's files were left on the test's settings."""
+    test = _values(ini_path, app_path)
+    diff = {k: (user_values.get(k), v) for k, v in test.items() if user_values.get(k) != v}
+    LAST_RUN.write_text(json.dumps({"ini": str(ini_path), "backup": str(backup), "app_ini": str(app_path or ""),
+                                    "app_backup": str(app_backup or ""), "time": datetime.now().isoformat(timespec="seconds"),
+                                    "changed": diff}, indent=1))
+
+
+def unrestored():
+    """If the user's iRacing files still hold the last run's test settings (a crash, or iRacing writing them
+    back after the run), what that run changed: {"time", "changed": {key: (yours, test)}, ...}. Else None."""
+    try:
+        m = json.loads(LAST_RUN.read_text())
+    except (OSError, ValueError):
+        return None
+    changed = m.get("changed") or {}
+    if not changed or not Path(m.get("backup", "")).exists():
+        return None
+    now = _values(m["ini"], m.get("app_ini") or None)
+    still = {k: tv for k, tv in changed.items() if now.get(k) == tv[1]}
+    # the screen layout and view angle are what matter most; any of them on the test's value counts
+    key_hit = [k for k in still if k.startswith(("Display/", "MonitorSetup/", "View/"))]
+    if key_hit or len(still) >= max(3, len(changed) // 2):
+        return {**m, "still": still}
+    return None
+
+
+def restore_unrestored(m):
+    """Put the user's files back from the run's backups (keeping a copy of what's there now)."""
+    if sim_running():
+        raise BenchError("Close iRacing's sim first, then try again.")
+    ts = f"{datetime.now():%Y-%m-%d_%H%M%S}"
+    pairs = [(m["backup"], m["ini"])]
+    if m.get("app_backup") and Path(m["app_backup"]).exists() and m.get("app_ini"):
+        pairs.append((m["app_backup"], m["app_ini"]))
+    for _b, live in pairs:
+        if Path(live).exists():
+            shutil.copy2(live, BACKUPS / f"before_crash_restore_{Path(live).stem}_{ts}.ini")
+    put_back(pairs)
+    LAST_RUN.unlink(missing_ok=True)
+
+
 def keep_originals(ini_path):
     """The first time the benchmark runs on a PC, keep a copy of the user's own iRacing files that is never
     overwritten, so the settings they had before ever using the benchmark can always be found."""
@@ -285,6 +354,11 @@ class Run:
                 raise BenchError(msg or "An earlier test's settings still need putting back. Close iRacing's sim "
                                  "and restart this program.")
             self.say(msg)
+        left = unrestored()
+        if left:
+            raise BenchError("Your iRacing settings still look like an earlier test's (from "
+                             f"{left['time'].replace('T', ' ')}). Put your own back first: restart this program and "
+                             "choose Restore, or close iRacing and press Run again.")
         keep_originals(self.ini_path)
         self.backup = BACKUPS / f"{self.ini_path.stem}_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
         shutil.copy2(self.ini_path, self.backup)
@@ -295,6 +369,7 @@ class Run:
             shutil.copy2(self.app_ini, self.app_backup)
             marker.update(app_ini=str(self.app_ini), app_backup=str(self.app_backup))
         MARKER.write_text(json.dumps(marker))
+        user_values = _values(self.ini_path, self.app_ini if self.app_backup else None)
         ini = Ini(self.ini_path)
         self.user_display = ini.display()
         self.user_hw = {k: ini.section("Graphics Options").get(k, ("", ""))[0]
@@ -315,6 +390,8 @@ class Run:
             if app is not None:
                 app.save()
         ini.save()
+        remember_run(self.ini_path, self.backup, self.app_ini if self.app_backup else None, self.app_backup,
+                     user_values)
         self.applied_ini = self.work / f"{self.ini_path.stem}_benchmark.ini"
         shutil.copy2(self.ini_path, self.applied_ini)
         self.unknown_keys = missing

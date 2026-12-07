@@ -268,6 +268,7 @@ class App(ctk.CTk):
         self.after(200, self.poll)
         self.after(1500, self.warm_up)
         self.after(400, self.check_iracing_folder)
+        self.after(700, self.check_left_on_test)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
 
     # ---------- scenes ----------
@@ -1294,8 +1295,45 @@ class App(ctk.CTk):
         self.mode_menu.set(mode)
         self.mode_changed(mode)
 
+    def check_left_on_test(self, before_run=False):
+        """Crash check: if the user's iRacing files still hold a test's settings (the app closed mid-run, or
+        iRacing wrote them back afterwards), offer to put the user's own back. True when all is well."""
+        m = engine.unrestored()
+        if not m:
+            return True
+        names = {"View/drivingCamFOV": "View angle (FOV)", "Display/windowedWidth": "Window width",
+                 "Display/windowedHeight": "Window height", "Display/windowedXPos": "Window position",
+                 "MonitorSetup/NumMonitors": "Number of screens", "Display/fullScreen": "Full screen"}
+        lines = []
+        for k, (yours, test) in list(m["still"].items())[:10]:
+            key = k.split("/", 1)[1]
+            label = names.get(k) or (options.info(key)[0] if key in options.OPTIONS else key)
+            lines.append(f"{label}:  now {test}, yours {yours}")
+        more = len(m["still"]) - len(lines)
+        when = m["time"].replace("T", " ")[:16]
+        if not messagebox.askyesno(
+                "Your iRacing settings weren't put back",
+                f"Your iRacing settings still hold the benchmark test's settings from {when}, so that test never "
+                "finished putting yours back.\n\n" + "\n".join(lines) + (f"\n...and {more} more" if more > 0 else "")
+                + "\n\nPut your own settings back now? (What's there now is saved as a backup first.)", parent=self):
+            if before_run:
+                return False
+            self.log("Your iRacing settings are still on a test's settings. Runs are blocked until they're put back.")
+            return False
+        try:
+            engine.restore_unrestored(m)
+        except (engine.BenchError, OSError) as e:
+            messagebox.showerror("Not put back", str(e), parent=self)
+            return False
+        self.log(f"Your own iRacing settings are back (from the backup made before the test at {when}).")
+        self.set_status("Your own iRacing settings are back.")
+        self.folder_changed()
+        return True
+
     def start(self):
         if not self.check_iracing_folder():
+            return
+        if not self.check_left_on_test(before_run=True):
             return
         self.result = None
         self.submit_btn.configure(state="disabled")
