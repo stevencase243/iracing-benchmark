@@ -1,5 +1,10 @@
 """Command line: python -m irbench [--preset low|medium|high|highest] [--set Key=Value ...] [--passes 3]
-[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine] [--autolaunch]   (no arguments: open the window)"""
+[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--autolaunch]   (no arguments: open the window)
+
+Sweep (VR): python -m irbench --sweep calibration|full [--goal 90] [--scene ID] [--no-autolaunch]
+            python -m irbench --resume SWEEP_ID [--no-autolaunch]
+--autolaunch presses Launch on the replay in the iRacing app for you (on by default for sweeps);
+--no-autolaunch leaves it to you."""
 import json
 import sys
 
@@ -25,6 +30,25 @@ def main(argv):
     scene_id, screen = opt("--scene"), opt("--screen", "1080p")
     scene_list = scenes.load()
     scene = next((x for x in scene_list if x["id"] == scene_id), scene_list[0])
+    say = lambda s: print(f"[{s['time']}] {s['msg']}", flush=True)
+    sweep_kind, resume_id, goal = opt("--sweep"), opt("--resume"), float(opt("--goal", 90))
+    if sweep_kind or resume_id:
+        from . import launcher, sweep
+        press = (lambda f: False) if "--no-autolaunch" in a else launcher.press_launch
+        msg = engine.restore_pending()
+        if msg:
+            print(msg)
+        try:
+            if resume_id:
+                s = sweep.Sweep.resume(resume_id, status=say, launcher=press)
+            else:
+                s = sweep.Sweep(sweep_kind, scene, goal, status=say, launcher=press)
+            print(f"Sweep {s.id}")
+            print(s.run())
+        except sweep.SweepError as e:
+            print(e)
+            return 1
+        return 0
     settings = presets.load(preset)["settings"]
     while "--set" in a:
         k, v = opt("--set").split("=", 1)
@@ -32,27 +56,12 @@ def main(argv):
     msg = engine.restore_pending()
     if msg:
         print(msg)
-    run = engine.Run(settings, passes, seconds, warmup, nick, status=lambda s: print(f"[{s['time']}] {s['msg']}", flush=True),
-                     test_mode=screen, scene=scene, scene_list=scene_list)
-    dry = "--dry" in a
-    if "--autolaunch" in a:       # developer helper for Steven's PC only: clicks Launch on the replay list
-        import threading
-        import os
-        sys.path.insert(0, os.environ.get("IRBENCH_TOOLS", ""))     # folder holding the sweep.py helper
-
-        def go():
-            import time
-            while engine.MARKER.exists() is False:
-                time.sleep(0.5)
-            import sweep
-            time.sleep(5)
-            h = sweep.find_ui_window()
-            if h:
-                sweep.user32.ShowWindow(h, 3)
-                sweep.user32.SetForegroundWindow(h)
-                time.sleep(1.5)
-            sweep.click(2263, 468 if dry else 525)    # Launch buttons of the dry / rain rows
-        threading.Thread(target=go, daemon=True).start()
+    press = None
+    if "--autolaunch" in a:       # presses Launch on the replay's row in the iRacing app (UI Automation)
+        from . import launcher
+        press = launcher.press_launch
+    run = engine.Run(settings, passes, seconds, warmup, nick, status=say, test_mode=screen, scene=scene,
+                     scene_list=scene_list, launcher=press)
     res = run.run()
     print(json.dumps(res["score"]))
 

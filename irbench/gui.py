@@ -341,17 +341,20 @@ class App(ctk.CTk):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
         self.views = {}
-        for name in ("Home", "Results", "Settings"):
+        for name in ("Home", "Results", "Sweep", "Settings"):
             f = tk.Frame(body, bg=BG)
             f.grid(row=0, column=0, sticky="nsew", padx=_px(28), pady=(_px(22), _px(18)))
             self.views[name] = f
         self.build_home(self.views["Home"])
         self.build_results(self.views["Results"])
         self.build_settings(self.views["Settings"])
+        from .sweep_gui import SweepPage
+        self.sweep_page = SweepPage(self.views["Sweep"], self)
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Results", "results"), ("Leaderboard", "board"), ("Settings", "gear")]
+    NAV = [("Home", "home"), ("Results", "results"), ("Sweep", "sweep"), ("Leaderboard", "board"),
+           ("Settings", "gear")]
 
     def build_header(self):
         bar = tk.Frame(self, bg=SIDE, height=_px(74))
@@ -410,6 +413,10 @@ class App(ctk.CTk):
         elif kind == "results":
             for x, h in ((4, 8), (10, 14), (16, 10)):
                 ic.create_rectangle(x * p, (18 - h) * p, (x + 3) * p, 18 * p, fill=color, outline="")
+        elif kind == "sweep":          # three sliders
+            for y, x in ((5, 7), (10, 14), (15, 9)):
+                ic.create_line(3 * p, y * p, 19 * p, y * p, fill=color, width=2 * p)
+                ic.create_oval((x - 2.5) * p, (y - 2.5) * p, (x + 2.5) * p, (y + 2.5) * p, fill=color, outline="")
         elif kind == "board":
             ic.create_polygon(5 * p, 2 * p, 17 * p, 2 * p, 16 * p, 9 * p, 11 * p, 12 * p, 6 * p, 9 * p, fill=color, outline="")
             ic.create_rectangle(10 * p, 12 * p, 12 * p, 16 * p, fill=color, outline="")
@@ -439,6 +446,8 @@ class App(ctk.CTk):
             line.configure(bg=ACCENT if on else SIDE)
             self.draw_icon(n, ACCENT if on else MUTED)
         self.views[name].tkraise()
+        if name == "Sweep":
+            self.sweep_page.refresh()
         if name == "Results":
             self.refresh_results()
         elif name == "Settings" and not getattr(self, "settings_shown", False):
@@ -1479,6 +1488,9 @@ class App(ctk.CTk):
         return True
 
     def start(self):
+        if getattr(self, "sweep_busy", False):
+            messagebox.showinfo("A sweep is running", "Stop the sweep on the Sweep page first.")
+            return
         if not self.check_iracing_folder():
             return
         if not self.check_left_on_test(before_run=True):

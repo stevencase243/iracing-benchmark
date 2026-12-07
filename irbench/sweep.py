@@ -179,6 +179,8 @@ class Sweep:
             "baseline": {"settings": self.baseline,
                          **{k: mean(k) for k in ("cpu_ms", "gpu_ms", "work_ms", "work_p99_ms", "avg_fps", "low1_fps")}},
             "costs": pl.costs(),
+            "noise_ms": round(pl.noise_ms, 3),
+            "baseline_runs": [pl.results[i]["m"]["work_ms"] for i in pl.baselines],
             "work_source": sources.most_common(1)[0][0] if sources else None,
             "apps": procmon.summarise(sorted((self.dir / "apps").glob("*_apps.csv"))),
         }

@@ -1,0 +1,330 @@
+"""The Sweep page: run a calibration or full settings sweep in VR and show what each setting costs on this PC.
+
+The pure helpers at the top (cost_rows, eta_seconds) are what the page shows; SweepPage is the window part.
+The sweep runs on a worker thread; its messages come back through a queue the page polls with after()."""
+import math
+import queue
+import threading
+import tkinter as tk
+from tkinter import messagebox
+
+from . import options
+
+DEFAULT_GOAL = 90
+DEFAULT_SCENE = "daytona-night-dry"
+TEST_SECONDS = 150          # a first guess at one test (launch, load, warm-up, pass, close) before any is timed
+CHECKLIST = ["Headset at 120 Hz (Virtual Desktop streaming settings)",
+             "Synchronous Spacewarp off",
+             "Headset sleep off, so it doesn't sleep between tests",
+             "iRacing display mode VR (OpenXR), top right of the iRacing app",
+             "iRacing app open and signed in"]
+NEUTRAL_NOTE = ("Every test ran with dynamic detail (LOD fps target), the frame-rate limit and V-Sync off, so no "
+                "setting's cost was hidden. Recommendations never change those three.")
+
+
+def level_label(key, level):
+    kind = options.info(key)[2]
+    if kind[0] == "switch":
+        return {"0": "Off", "1": "On"}.get(str(level), str(level))
+    if kind[0] == "choice":
+        labels, values = kind[1], kind[2]
+        if str(level) in values:
+            return labels[values.index(str(level))]
+    return str(level)
+
+
+def _level_order(key, level):
+    kind = options.info(key)[2]
+    if kind[0] == "choice" and str(level) in kind[2]:
+        return kind[2].index(str(level))
+    try:
+        return float(level)
+    except ValueError:
+        return 0
+
+
+def cost_rows(profile):
+    """One row per setting and level: friendly names, CPU / GPU ms per frame against the baseline, the fps
+    change that frame work means (measured fps is capped by the headset), VRAM, and how it was found."""
+    w0 = (profile.get("baseline") or {}).get("work_ms") or 0
+    order = list(options.OPTIONS)
+    rows = []
+    for key in sorted(profile.get("costs", {}), key=lambda k: order.index(k) if k in order else 999):
+        for level in sorted(profile["costs"][key], key=lambda lv: _level_order(key, lv)):
+            c = profile["costs"][key][level]
+            dw = c.get("d_work_ms")
+            d_fps = 1000 / (w0 + dw) - 1000 / w0 if w0 and dw is not None and w0 + dw > 0 else None
+            rows.append({"key": key, "setting": options.info(key)[0], "level": level_label(key, level),
+                         "value": level, "d_cpu_ms": c.get("d_cpu_ms"), "d_gpu_ms": c.get("d_gpu_ms"),
+                         "d_work_ms": dw, "d_fps": d_fps, "d_vram_mb": c.get("d_vram_mb"), "how": c.get("how")})
+    return rows
+
+
+def eta_seconds(planner_state, done_durations):
+    """Seconds left: tests still queued, the baselines that will be added between them and at the end, each
+    taking as long as the tests so far did on average."""
+    q = len(planner_state.get("queue", []))
+    extra = (planner_state.get("since_baseline", 0) + q) // 10
+    final = 0 if planner_state.get("final_done") else 1
+    left = q + extra + final
+    each = sum(done_durations) / len(done_durations) if done_durations else TEST_SECONDS
+    return int(round(left * each))
+
+
+def _fmt_ms(x):
+    return "" if x is None else f"{x:+.2f}"
+
+
+class SweepPage:
+    """Built into the app's "Sweep" view frame."""
+
+    def __init__(self, master, app):
+        import customtkinter as ctk
+        from . import gui as G
+        self.G, self.ctk, self.app, self.master = G, ctk, app, master
+        self.q = queue.Queue()
+        self.thread = None
+        self.stop_flag = None
+        self.durations, self.t_variant = [], None
+        self.build()
+        self.refresh()
+        self.master.after(300, self.poll)
+
+    # ---------- layout ----------
+    def build(self):
+        G, ctk = self.G, self.ctk
+        m = self.master
+        m.grid_columnconfigure(1, weight=1)
+        m.grid_rowconfigure(0, weight=1)
+        left = ctk.CTkFrame(m, fg_color=G.CARD, corner_radius=14, width=360)
+        left.grid(row=0, column=0, sticky="nsw", padx=(0, 18))
+        left.grid_propagate(False)
+        pad = dict(padx=18, anchor="w")
+        ctk.CTkLabel(left, text="Settings sweep (VR)", font=G.font(20, "bold"), text_color=G.TEXT).pack(
+            pady=(18, 2), **pad)
+        ctk.CTkLabel(left, text="Measures what each graphics setting costs on your PC, in milliseconds of CPU and "
+                     "GPU work per frame, by running the benchmark replay with one change at a time.",
+                     font=G.font(12), text_color=G.MUTED, wraplength=320, justify="left").pack(**pad)
+        self.full = tk.BooleanVar(value=False)
+        ctk.CTkCheckBox(left, text="Full sweep: every setting, incl. ones that need a restart (hours)",
+                        variable=self.full, font=G.font(12), text_color=G.TEXT, fg_color=G.ACCENT,
+                        hover_color=G.ACCENT_HOVER, border_color=G.LINE).pack(pady=(14, 0), **pad)
+        row = ctk.CTkFrame(left, fg_color="transparent")
+        row.pack(fill="x", pady=(12, 0), padx=18)
+        ctk.CTkLabel(row, text="FPS goal", font=G.font(12, "bold"), text_color=G.TEXT).pack(side="left")
+        self.goal = ctk.CTkEntry(row, width=64, justify="center", fg_color=G.CARD2, border_color=G.LINE)
+        self.goal.insert(0, str(DEFAULT_GOAL))
+        self.goal.pack(side="left", padx=10)
+        titles = [s["title"] for s in self.app.scenes]
+        default = next((s["title"] for s in self.app.scenes if s["id"].startswith(DEFAULT_SCENE)),
+                       titles[0] if titles else "")
+        self.scene_menu = ctk.CTkOptionMenu(left, values=titles or [""], fg_color=G.CARD2, button_color=G.LINE,
+                                            text_color=G.TEXT, width=320)
+        self.scene_menu.set(default)
+        self.scene_menu.pack(pady=(12, 0), **pad)
+        ctk.CTkLabel(left, text="BEFORE YOU START", font=G.font(11, "bold"), text_color=G.DIM).pack(
+            pady=(16, 2), **pad)
+        for line in CHECKLIST:
+            ctk.CTkLabel(left, text="•  " + line, font=G.font(12), text_color=G.MUTED, wraplength=320,
+                         justify="left").pack(**pad)
+        bt = ctk.CTkFrame(left, fg_color="transparent")
+        bt.pack(fill="x", pady=(16, 0), padx=18)
+        self.start_btn = ctk.CTkButton(bt, text="▶  Start sweep", height=38, font=G.font(14, "bold"),
+                                       fg_color=G.ACCENT, hover_color=G.ACCENT_HOVER, command=self.start)
+        self.start_btn.pack(side="left")
+        self.stop_btn = ctk.CTkButton(bt, text="Stop", height=38, width=80, fg_color=G.CARD2, hover_color=G.LINE,
+                                      text_color=G.TEXT, command=self.stop, state="disabled")
+        self.stop_btn.pack(side="left", padx=8)
+        self.resume_btn = ctk.CTkButton(left, text="Resume the stopped sweep", height=34, fg_color=G.CARD2,
+                                        hover_color=G.LINE, text_color=G.TEXT, command=self.resume)
+        self.progress = ctk.CTkLabel(left, text="", font=G.font(12, "bold"), text_color=G.ACCENT, wraplength=320,
+                                     justify="left")
+        self.progress.pack(side="bottom", pady=(0, 18), **pad)
+
+        self.right = ctk.CTkScrollableFrame(m, fg_color=G.CARD, corner_radius=14)
+        self.right.grid(row=0, column=1, sticky="nsew")
+
+    # ---------- results ----------
+    def refresh(self):
+        from . import estimate, sweep
+        busy = self.thread is not None and self.thread.is_alive()
+        if not busy and not self.app.run_obj and sweep.Sweep.unfinished():
+            self.resume_btn.pack(pady=(8, 0), padx=18, anchor="w")
+        else:
+            self.resume_btn.pack_forget()
+        self.show_profile(estimate.latest_profile())
+
+    def show_profile(self, profile):
+        G, ctk = self.G, self.ctk
+        for w in self.right.winfo_children():
+            w.destroy()
+        pad = dict(padx=16, anchor="w")
+        if not profile:
+            ctk.CTkLabel(self.right, text="No sweep yet. Start one on the left: a calibration sweep takes about an "
+                         "hour and needs no clicks once it's going.", font=G.font(13), text_color=G.MUTED,
+                         wraplength=640, justify="left").pack(pady=16, **pad)
+            return
+        b = profile["baseline"]
+        ctk.CTkLabel(self.right, text="What each setting costs on your PC", font=G.font(18, "bold"),
+                     text_color=G.TEXT).pack(pady=(14, 0), **pad)
+        ctk.CTkLabel(self.right, text=(f"Your settings: CPU {b.get('cpu_ms') or 0:.2f} ms, GPU "
+                                       f"{b.get('gpu_ms') or 0:.2f} ms per frame (work {b.get('work_ms') or 0:.2f} "
+                                       f"ms, worst 1% {b.get('work_p99_ms') or 0:.2f} ms) at "
+                                       f"{profile.get('refresh_hz', 120)} Hz."), font=G.font(12),
+                     text_color=G.MUTED, wraplength=640, justify="left").pack(**pad)
+        runs = profile.get("baseline_runs") or []
+        if len(runs) >= 2:
+            ctk.CTkLabel(self.right, text=(f"Baseline drift over the sweep: {min(runs):.2f}–{max(runs):.2f} ms "
+                                           f"({len(runs)} baseline runs, noise ±{profile.get('noise_ms', 0):.2f} "
+                                           "ms)."), font=G.font(12), text_color=G.DIM).pack(**pad)
+        ctk.CTkLabel(self.right, text=NEUTRAL_NOTE, font=G.font(11), text_color=G.DIM, wraplength=640,
+                     justify="left").pack(pady=(2, 8), **pad)
+        goal_row = ctk.CTkFrame(self.right, fg_color="transparent")
+        goal_row.pack(fill="x", padx=16)
+        ctk.CTkButton(goal_row, text="Find settings for my goal", height=34, font=G.font(13, "bold"),
+                      fg_color=G.ACCENT, hover_color=G.ACCENT_HOVER,
+                      command=lambda: self.find_for_goal(profile)).pack(side="left")
+        self.cost_table(cost_rows(profile))
+        apps = profile.get("apps") or []
+        if apps:
+            ctk.CTkLabel(self.right, text="WHAT ELSE WAS RUNNING (average over the sweep)", font=G.font(11, "bold"),
+                         text_color=G.DIM).pack(pady=(14, 2), **pad)
+            t = tk.Frame(self.right, bg=G.CARD)
+            t.pack(fill="x", padx=16)
+            for j, h in enumerate(("App", "CPU %", "GPU %", "VRAM MB", "RAM MB")):
+                tk.Label(t, text=h, font=G.tkfont(10, "bold"), fg=G.DIM, bg=G.CARD).grid(row=0, column=j, sticky="w",
+                                                                                        padx=6)
+            for i, a in enumerate(apps, start=1):
+                vals = (a["process"], f"{a['cpu_avg']:.1f}", f"{a['gpu_avg']:.1f}", f"{a['vram_avg']:.0f}",
+                        f"{a['ram_avg']:.0f}")
+                for j, v in enumerate(vals):
+                    tk.Label(t, text=v, font=G.tkfont(11), fg=G.TEXT if j == 0 else G.MUTED, bg=G.CARD
+                             ).grid(row=i, column=j, sticky="w", padx=6)
+
+    def cost_table(self, rows):
+        G = self.G
+        t = tk.Frame(self.right, bg=G.CARD)
+        t.pack(fill="x", padx=16, pady=(12, 0))
+        heads = ("Setting", "Level", "CPU ms", "GPU ms", "fps", "VRAM MB", "", "")
+        for j, h in enumerate(heads):
+            tk.Label(t, text=h, font=G.tkfont(10, "bold"), fg=G.DIM, bg=G.CARD).grid(row=0, column=j, sticky="w",
+                                                                                    padx=6)
+        top = max([abs(r["d_work_ms"] or 0) for r in rows] + [0.5])
+        last = None
+        for i, r in enumerate(rows, start=1):
+            name = r["setting"] if r["key"] != last else ""
+            last = r["key"]
+            vals = (name, r["level"], _fmt_ms(r["d_cpu_ms"]), _fmt_ms(r["d_gpu_ms"]),
+                    "" if r["d_fps"] is None else f"{r['d_fps']:+.1f}",
+                    "" if r["d_vram_mb"] is None else f"{r['d_vram_mb']:+.0f}")
+            for j, v in enumerate(vals):
+                tk.Label(t, text=v, font=G.tkfont(11, "bold" if j == 0 else "normal"),
+                         fg=G.TEXT if j == 0 else G.MUTED, bg=G.CARD).grid(row=i, column=j, sticky="w", padx=6)
+            bar = tk.Canvas(t, width=140, height=12, bg=G.CARD, highlightthickness=0)
+            bar.grid(row=i, column=6, padx=6)
+            dw = r["d_work_ms"] or 0
+            wpx = int(abs(dw) / top * 64)
+            color = G.ACCENT if dw > 0 else G.GOOD
+            if wpx:
+                bar.create_rectangle(70, 2, 70 + wpx, 10, fill=color, outline="") if dw > 0 else \
+                    bar.create_rectangle(70 - wpx, 2, 70, 10, fill=color, outline="")
+            bar.create_line(70, 0, 70, 12, fill=G.LINE)
+            how = {"screened": "no cost found", "interpolated": "estimated"}.get(r["how"], "")
+            tk.Label(t, text=how, font=G.tkfont(10), fg=G.DIM, bg=G.CARD).grid(row=i, column=7, sticky="w", padx=6)
+
+    def find_for_goal(self, profile):
+        sc = next((s for s in self.app.scenes if s["id"] == profile.get("scene")), None)
+        if sc:
+            self.app.scene = sc
+        self.app.goal.delete(0, "end")
+        self.app.goal.insert(0, self.goal.get())
+        self.app.recommend()
+
+    # ---------- running ----------
+    def _scene(self):
+        t = self.scene_menu.get()
+        return next((s for s in self.app.scenes if s["title"] == t), self.app.scenes[0])
+
+    def _go(self, make):
+        from . import engine, sweep
+        if self.app.run_obj:
+            messagebox.showinfo("A benchmark is running", "Wait for the benchmark to finish, then start the sweep.")
+            return
+        if engine.sim_running():
+            messagebox.showinfo("Close the sim", "Close the iRacing sim first (the iRacing app can stay open).")
+            return
+        self.stop_flag = threading.Event()
+        try:
+            sw = make(self.stop_flag)
+        except (sweep.SweepError, OSError, ValueError, KeyError) as e:
+            messagebox.showerror("Sweep", str(e))
+            return
+        self.app.sweep_busy = True
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
+        self.resume_btn.pack_forget()
+        self.durations, self.t_variant, self.sweep = [], None, sw
+
+        def work():
+            try:
+                self.q.put({"profile": str(sw.run())})
+            except engine.Cancelled:
+                self.q.put({"end": "Stopped. Your own settings are back; Resume carries on from the test that was "
+                                   "running."})
+            except (sweep.SweepError, engine.BenchError) as e:
+                self.q.put({"end": str(e)})
+            except Exception as e:      # never leave the page stuck on "running"
+                self.q.put({"end": f"The sweep stopped: {e}"})
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+
+    def start(self):
+        from . import sweep
+        try:
+            goal = float(self.goal.get())
+        except ValueError:
+            messagebox.showinfo("FPS goal", "Type the fps you'd like, e.g. 90.")
+            return
+        scenario = "full" if self.full.get() else "calibration"
+        self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, status=self.q.put, stop_flag=flag))
+
+    def resume(self):
+        from . import sweep
+        ids = sweep.Sweep.unfinished()
+        if ids:
+            self._go(lambda flag: sweep.Sweep.resume(ids[0], status=self.q.put, stop_flag=flag))
+
+    def stop(self):
+        if self.stop_flag:
+            self.stop_flag.set()
+            self.progress.configure(text="Stopping: putting your settings back...")
+
+    def poll(self):
+        import time
+        try:
+            while True:
+                s = self.q.get_nowait()
+                if "variant" in s:
+                    now = time.time()
+                    if self.t_variant:
+                        self.durations.append(now - self.t_variant)
+                    self.t_variant = now
+                    pl = self.sweep.planner
+                    left = eta_seconds(pl.to_state(), self.durations)
+                    total = pl.order + len(pl.queue) + 1
+                    self.progress.configure(text=f"{s['variant']['label']}\nTest {pl.order + 1} of about {total}, "
+                                                 f"about {math.ceil(left / 60)} min left")
+                elif "msg" in s and not s.get("done"):
+                    self.app.set_status(s["msg"])
+                if "profile" in s or "end" in s:
+                    self.app.sweep_busy = False
+                    self.start_btn.configure(state="normal")
+                    self.stop_btn.configure(state="disabled")
+                    self.progress.configure(text=s.get("end", "Sweep finished."))
+                    self.refresh()
+        except queue.Empty:
+            pass
+        busy = self.thread is not None and self.thread.is_alive()
+        if not busy:
+            self.start_btn.configure(state="disabled" if self.app.run_obj else "normal")
+        self.master.after(300, self.poll)
