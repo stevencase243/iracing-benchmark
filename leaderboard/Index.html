@@ -67,6 +67,9 @@
   .lrow .bd .dot { margin-right:6px; }
   .lrow .f { text-align:right; font-weight:700; font-size:15px; font-variant-numeric:tabular-nums; }
   .pcn { color:var(--muted); font-weight:500; }
+  .av { width:22px; height:22px; border-radius:50%; vertical-align:-6px; margin-right:8px; object-fit:cover; background:var(--panel2); }
+  .drv .av ~ .date, .drv .av ~ .from, .nm2:has(.av) + .sub { padding-left:30px; }
+  .lead .who .av { width:24px; height:24px; vertical-align:-7px; }
   .lrow .f small { color:var(--dim); font-weight:500; font-size:11px; margin-left:3px; }
 
   .board { padding:22px 22px 20px; display:flex; flex-direction:column; gap:10px; }
@@ -285,7 +288,8 @@ const PRESET_COLOR = {Low: 'var(--low)', Medium: 'var(--medium)', High: 'var(--h
 const sceneOf = id => SCENES.find(x => x.id === id) || {id, short: id};
 // Signed-in runs show the Discord name; older runs show the nickname typed in the app.
 const who = r => r.discord_name || r.nickname || 'Anonymous';
-const whoPc = r => esc(who(r)) + (r.discord_name && r.pc_name ? `<span class="pcn"> · ${esc(r.pc_name)}</span>` : '');
+const av = r => r.avatar && /^https:\/\/cdn\.discordapp\.com\//.test(r.avatar) ? `<img class="av" src="${esc(r.avatar)}" alt="" loading="lazy">` : '';
+const whoPc = r => av(r) + esc(who(r)) + (r.discord_name && r.pc_name ? `<span class="pcn"> · ${esc(r.pc_name)}</span>` : '');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const best = rows => rows.reduce((a, r) => (!a || r.avg > a.avg ? r : a), null);
 

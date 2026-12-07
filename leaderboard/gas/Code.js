@@ -181,6 +181,9 @@ function results_() {
   if (last < 2) return [];
   const v = sh.getRange(2, 1, last - 1, COLS.length).getValues();
   const c = name => COLS.indexOf(name);
+  const avatars = {};   // Discord ID -> picture from their latest sign-in
+  const acc = SpreadsheetApp.getActive().getSheetByName(ACCOUNTS);
+  if (acc && acc.getLastRow() > 1) acc.getRange(2, 1, acc.getLastRow() - 1, 5).getValues().forEach(a => { if (a[4]) avatars[String(a[1])] = a[4]; });
   return v.filter(row => String(row[c('Hidden')]).toLowerCase() !== 'hide').map(row => ({
     received: row[c('Received')] instanceof Date ? row[c('Received')].toISOString().slice(0, 10) : '',
     nickname: row[c('Nickname')], preset: preset_(row[c('Preset')]), avg: row[c('Avg fps')], low1: row[c('1% low')],
@@ -191,7 +194,8 @@ function results_() {
     own: isOwn_(row[c('Test mode')]),
     fingerprint: row[c('Fingerprint')], json: row[c('JSON')],
     vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null,
-    discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || ''
+    discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || '',
+    avatar: (row[c('Discord name')] && avatars[String(row[c('Discord ID')])]) || ''
   })).sort((a, b) => b.avg - a.avg);
 }
 
