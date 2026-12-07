@@ -151,13 +151,16 @@ function doPost(e) {
       r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode,
       who ? who.discord_id : '', who ? who.name : '', pcName]);
     const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
-    const rows = results_().filter(x => x.preset === (r.preset === 'Race' ? 'Medium' : r.preset) && x.replay === r.replay && x.screen === scr);
+    const rows = results_().filter(x => x.preset === preset_(r.preset) && x.replay === r.replay && x.screen === scr);
     const rank = rows.findIndex(x => x.fingerprint === fp) + 1;
     return json_({ok: true, rank: rank, of: rows.length});
   } finally {
     lock.releaseLock();
   }
 }
+
+/** Old names: "Race" became Medium; early VR runs used a "VR" preset, now VR is a screen and keeps the usual presets. */
+function preset_(p) { return p === 'Race' ? 'Medium' : p === 'VR' ? 'Custom' : p; }
 
 /** All visible results, best avg fps first (one entry per row). */
 function results_() {
@@ -168,7 +171,7 @@ function results_() {
   const c = name => COLS.indexOf(name);
   return v.filter(row => String(row[c('Hidden')]).toLowerCase() !== 'hide').map(row => ({
     received: row[c('Received')] instanceof Date ? row[c('Received')].toISOString().slice(0, 10) : '',
-    nickname: row[c('Nickname')], preset: row[c('Preset')] === 'Race' ? 'Medium' : row[c('Preset')], avg: row[c('Avg fps')], low1: row[c('1% low')],
+    nickname: row[c('Nickname')], preset: preset_(row[c('Preset')]), avg: row[c('Avg fps')], low1: row[c('1% low')],
     low01: row[c('0.1% low')], cpu_ms: row[c('CPU ms')], gpu_ms: row[c('GPU ms')], cpu: row[c('CPU')],
     gpu: row[c('GPU')], driver: row[c('GPU driver')], ram: row[c('RAM')], resolution: row[c('Resolution')],
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
