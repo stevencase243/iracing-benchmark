@@ -19,10 +19,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import bundle, frames, irsdk, presets, scenes, sysinfo, sysmon
+from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -327,6 +327,14 @@ class Run:
         if self.standard and not standard_fits(self.standard):
             raise BenchError(f"The {STANDARDS[self.standard][0]} test doesn't fit on your screens. "
                              "Pick a smaller standard or My own screens.")
+        if MARKER.exists():
+            # an earlier run never put the user's settings back: do that first, or this run's backup would
+            # copy that run's test settings and the user's own would be lost
+            msg = restore_pending()
+            if MARKER.exists():
+                raise BenchError(msg or "An earlier test's settings still need putting back. Close iRacing's sim "
+                                 "and restart this program.")
+            self.say(msg)
         keep_originals(self.ini_path)
         self.backup = BACKUPS / f"{self.ini_path.stem}_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
         shutil.copy2(self.ini_path, self.backup)
@@ -555,13 +563,19 @@ class Run:
             "test_standard": self.standard,
             "test_display": self.test_display,
             "fps_source": passes[0].get("fps_source", "presentmon"),
+            "pc_name": account.pc_name(),
             "system": system,
             "iracing": {"version": system.get("iracing_version"), "cars_in_replay": self.cars},
             "run": {"passes": self.passes, "seconds": self.seconds, "warmup": self.warmup},
         }
+        try:
+            result["timeline"] = timeline.build(self.work, passes)
+        except Exception as e:      # the chart is extra; never lose the result over it
+            self.say(f"Couldn't make the fps timeline: {e}")
         RESULTS.mkdir(parents=True, exist_ok=True)
         out = RESULTS / f"{started:%Y-%m-%d_%H%M%S}_{self.replay_id}_{result['preset']}.json"
         out.write_text(json.dumps(result, indent=1))
+        result["_file"] = str(out)        # not saved in it: where it is, for the app
         try:
             result_bundle = bundle.write(out.with_suffix(".zip"), result, self.work, self.backup, self.ini_path,
                                          self.applied_ini)
