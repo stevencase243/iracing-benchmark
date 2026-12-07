@@ -22,7 +22,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"

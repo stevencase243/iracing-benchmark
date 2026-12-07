@@ -242,6 +242,7 @@ class App(ctk.CTk):
         except tk.TclError:
             pass
         self.q = queue.Queue()
+        self.avatar_src, self.avatar_cache = None, {}
         self.run_obj = None
         self.result = None
         try:
@@ -656,6 +657,11 @@ class App(ctk.CTk):
             cv.create_oval(1, 1, s - 1, s - 1, fill="#5865F2" if dc else CARD2, outline="")
             ini = "".join(w[0] for w in name.split()[:2]).upper() if dc or account.nickname() else "?"
             cv.create_text(s / 2, s / 2, text=ini, fill="#ffffff" if dc else MUTED, font=tkfont(int(size * 0.36), "bold"))
+            pic = self.avatar_pic(s) if dc else None
+            if pic:
+                cv.create_image(s / 2, s / 2, image=pic)
+        if dc and not self.avatar_src:
+            self.fetch_avatar(dc)
         if dc:
             self.ac_title.configure(text=f"Signed in with Discord as {dc['name']}")
             self.ac_sub.configure(text="Your runs from every PC are tied to your Discord account.")
@@ -670,6 +676,44 @@ class App(ctk.CTk):
         self.chip_sub.configure(text=("● Discord · " if dc else "") + f"on {pc}", fg=MUTED)
         others = sorted({r.get("pc_name") for r in history() if r.get("pc_name") and r.get("pc_name") != pc})
         self.pcs.configure(text=f"Your PCs:  {pc} (this one)" + "".join(f",  {o}" for o in others))
+
+    def avatar_pic(self, size):
+        """The Discord picture cut to a circle, size px across, or None until it has been downloaded."""
+        if not self.avatar_src:
+            return None
+        if size not in self.avatar_cache:
+            from PIL import ImageDraw, ImageTk
+            big = size * 4
+            img = self.avatar_src.resize((big, big), Image.LANCZOS)
+            mask = Image.new("L", (big, big), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, big - 1, big - 1), fill=255)
+            img.putalpha(mask)
+            self.avatar_cache[size] = ImageTk.PhotoImage(img.resize((size, size), Image.LANCZOS))
+        return self.avatar_cache[size]
+
+    def fetch_avatar(self, dc):
+        """Download the Discord picture once (kept next to the account file), then redraw."""
+        url = dc.get("avatar_url") or ""
+        if not url and str(dc.get("id") or "").isdigit():
+            url = f"https://cdn.discordapp.com/embed/avatars/{(int(dc['id']) >> 22) % 6}.png"   # Discord's default
+        if not url:
+            return
+        cache = account.FILE.parent / "avatar.png"
+        tag = account.FILE.parent / "avatar.url"
+
+        def work():
+            try:
+                if not (cache.exists() and tag.exists() and tag.read_text() == url):
+                    import urllib.request
+                    req = urllib.request.Request(url + ("&" if "?" in url else "?") + "size=128",
+                                                 headers={"User-Agent": "iRacingBenchmark"})
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        cache.write_bytes(r.read())
+                    tag.write_text(url)
+                self.q.put({"avatar": Image.open(cache).convert("RGBA")})
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
     def sign_in(self):
         try:
@@ -699,6 +743,7 @@ class App(ctk.CTk):
 
     def sign_out(self):
         login.sign_out()
+        self.avatar_src, self.avatar_cache = None, {}
         self.show_account()
 
     # ---------- Settings ----------
@@ -1368,6 +1413,10 @@ class App(ctk.CTk):
                     continue
                 if "login" in s:
                     self.signed_in(s)
+                    continue
+                if "avatar" in s:
+                    self.avatar_src, self.avatar_cache = s["avatar"], {}
+                    self.show_account()
                     continue
                 if s.get("hotkey") == "stop":
                     self.stop()
