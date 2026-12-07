@@ -217,8 +217,14 @@ The `--autolaunch` developer helper can switch to `launcher.press_launch`.
   (frame_time from `FrameRate`). fps and 1% low are still recorded and shown.
 - **Must be verified in the first implementation step**: in VR, at the cap, `GpuUsage`/`CpuUsageFG` move when a
   heavy setting changes (e.g. SSAO, MSAA 8x) while `FrameRate` stays at the cap. If they don't, fall back to
-  PresentMon's `MsGPUActive`/`MsGPUBusy` for the sim process, and if neither works, run the sweep with the
-  headset's motion smoothing off and fps measured uncapped where the runtime allows. The builder reports
+  PresentMon's `MsGPUActive`/`MsGPUBusy` for the sim process, and if neither works, **fps only, with the
+  headset at its highest refresh rate** (user decision 2026-12-07: Virtual Desktop offers 72–120 Hz and no
+  uncapped mode; sweeps run at 120 Hz so the ceiling sits as high as possible, and costs that stay under the
+  120 fps cap are reported as "no measurable cost at 120 Hz").
+- Sweep checklist (all modes): headset refresh rate set to 120 Hz in Virtual Desktop for the sweep, and
+  Virtual Desktop's Synchronous Spacewarp (SSW / motion smoothing) **off**, otherwise any drop below the cap
+  locks the sim to half rate (60 fps) and hides the real cost. The fps goal used by the target finder stays
+  the user's racing refresh rate (e.g. 90), independent of the 120 Hz used to measure. The builder reports
   which source was used in each run's JSON (`work_source`).
 - Noise threshold: from the baseline's repeated runs (first sweep step runs the baseline twice); default
   max(0.15 ms, 2 × the measured spread).
