@@ -226,11 +226,11 @@ def open_ui():
                          creationflags=NO_WINDOW).stdout
     if "iracingui.exe" in out.lower():
         return False
-    for base in (os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramFiles", "")):
-        exe = os.path.join(base, "iRacing", "ui", "iRacingUI.exe")
-        if os.path.exists(exe):
-            subprocess.Popen(["explorer.exe", exe], creationflags=NO_WINDOW)
-            return True
+    from . import launcher
+    exe = launcher.find_iracing_ui()        # iRacing can be installed on any drive
+    if exe and exe.exists():
+        subprocess.Popen(["explorer.exe", str(exe)], creationflags=NO_WINDOW)
+        return True
     return False
 
 
