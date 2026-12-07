@@ -22,7 +22,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.4.8"
+__version__ = "0.4.9"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -39,10 +39,10 @@ SIMVARS = ["FrameRate", "CpuUsageFG", "CpuUsageBG", "GpuUsage"]
 # Standard screen tests: the same window size, screen count and view angle on every PC, so results compare.
 # key: (label, width, height, screens, field of view in degrees)
 STANDARDS = {
-    "1080p": ("1080p 16:9", 1920, 1080, 1, 90),
-    "1440p": ("1440p 16:9", 2560, 1440, 1, 90),
-    "1440p-21x9": ("1440p 21:9 ultrawide", 3440, 1440, 1, 110),
-    "1440p-32x9": ("1440p 32:9 super ultrawide", 5120, 1440, 1, 130),
+    "1080p": ("1080p", 1920, 1080, 1, 90),
+    "1440p": ("1440p", 2560, 1440, 1, 90),
+    "1440p-21x9": ("Ultrawide 1440p", 3440, 1440, 1, 110),
+    "1440p-32x9": ("Super ultrawide 1440p", 5120, 1440, 1, 130),
     "triples-1080p": ("Triples 1080p", 5760, 1080, 3, 150),
     "triples-1440p": ("Triples 1440p", 7680, 1440, 3, 150),
 }

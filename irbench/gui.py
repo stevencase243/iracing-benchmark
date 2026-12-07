@@ -1147,7 +1147,7 @@ class App(ctk.CTk):
     OWN_SHORT, OWN_LONG = engine.own_screens()
     MODES[f"My own screens ({OWN_SHORT})" if OWN_SHORT else "My own screens"] = "mine"
     MODES["VR headset"] = "vr"
-    DEFAULT_MODE = "Standard 1080p 16:9"
+    DEFAULT_MODE = "Standard 1080p"
 
     def mode_changed(self, label):
         key = self.MODES[label]
