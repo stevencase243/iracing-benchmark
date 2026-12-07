@@ -33,8 +33,14 @@ function screen_(mode, resolution, monitors) {
   mode = String(mode || '');
   if (mode === 'standard') return STANDARD_LABELS['1080p'];
   if (mode.indexOf('standard:') === 0 && STANDARD_LABELS[mode.slice(9)]) return STANDARD_LABELS[mode.slice(9)];
-  return setup_(resolution, monitors);
+  // a run on someone's own screens at exactly a standard test's size counts on that board (its view angle may differ)
+  const setup = setup_(resolution, monitors);
+  return SAME_AS_STANDARD[setup] || setup;
 }
+const SAME_AS_STANDARD = {
+  '1920×1080 · 1 screen': STANDARD_LABELS['1080p'], '2560×1440 · 1 screen': STANDARD_LABELS['1440p'],
+  '3440×1440 · 1 screen': STANDARD_LABELS['1440p-21x9'], '5120×1440 · 1 screen': STANDARD_LABELS['1440p-32x9'],
+  '5760×1080 · 3 screens': STANDARD_LABELS['triples-1080p'], '7680×1440 · 3 screens': STANDARD_LABELS['triples-1440p']};
 
 function isOwn_(mode) {
   mode = String(mode || '');

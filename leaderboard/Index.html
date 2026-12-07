@@ -264,7 +264,7 @@ function controls() {
   const pick = s => { screen = s; controls(); draw(); };
   seg('screens', SCREENS.filter(s => !FEATURED[s]).map(s => [s, shortScreen(s) + cnt(n(s))]), screen, pick);
   // own setups seen on this scene, biggest first
-  const owns = [...new Set(all.filter(r => r.replay === replay && r.own).map(r => r.screen).concat(DIMS[screen] ? [] : [screen]))]
+  const owns = [...new Set(all.filter(r => r.replay === replay && r.own && !DIMS[r.screen]).map(r => r.screen).concat(DIMS[screen] ? [] : [screen]))]
     .sort((a, b) => setupPixels(b) - setupPixels(a) || a.localeCompare(b));
   $('ownrow').style.display = owns.length ? '' : 'none';
   seg('owns', owns.map(s => [s, esc(s) + cnt(n(s))]), screen, pick);
@@ -305,7 +305,7 @@ function draw() {
       <div class="who">${esc(r.nickname || 'Anonymous')}</div>
       <div class="hw">${esc(short(r.cpu))} · ${esc(short(r.gpu))}</div>
     </div>`).join('') : '';
-  const disp = (w, h, n) => `<td class="hide-m disp">${esc(w)}×${esc(h)}<span class="scr">${+n > 1 ? +n + ' screens' : '1 screen'}</span></td>`;
+  const disp = (w, h, n, own) => `<td class="hide-m disp">${esc(w)}×${esc(h)}<span class="scr">${+n > 1 ? +n + ' screens' : '1 screen'}${own && DIMS[screen] ? ' · own view angle' : ''}</span></td>`;
   const hw = r => `<td><div class="hw2">${esc(short(r.cpu))}<br><span class="g">${esc(short(r.gpu))}</span></div></td>`;
   const bar = v => `<div class="bar"><i style="width:${Math.max(2, v / top * 100)}%"></i></div>`;
   $('out').innerHTML = head + `<div class="tscroll"><table><thead><tr><th class="n">#</th><th>Driver</th><th class="n">Avg fps</th><th class="n">1% low</th>
@@ -322,7 +322,7 @@ function draw() {
       <td class="n fps"><b>${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
       <td class="n hide-m">${fmt(r.cpu_ms)}</td><td class="n hide-m">${fmt(r.gpu_ms)}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
-      ${hw(r)}${disp(m[1], m[2], r.monitors)}</tr>`; }).join('') + '</tbody></table></div>';
+      ${hw(r)}${disp(m[1], m[2], r.monitors, r.own)}</tr>`; }).join('') + '</tbody></table></div>';
   document.querySelectorAll('[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
 }
 
@@ -397,7 +397,9 @@ function matrix(r, sc, cpu, gpu, d) {
   const p0 = r.preset === 'Race' ? 'Medium' : r.preset;
   const src = {avg: sc.avg_fps, cpu_ms: cpu, gpu_ms: gpu, dims: [d.width, d.height, d.monitors || 1], preset: p0, replay: r.replay};
   const cols = PRESET_COST['Night-Rain'][p0] ? ['Low', 'Medium', 'High', 'Highest'] : [p0];
-  const mine = r.test_mode === 'standard' ? STD_NAME[r.test_standard || '1080p'] : null;
+  // an own-screens run at exactly a standard size counts as that standard test
+  const mine = r.test_mode === 'standard' ? STD_NAME[r.test_standard || '1080p']
+    : SCREENS.find(x => DIMS[x].join() === [d.width, d.height, d.monitors || 1].join()) || null;
   const rows = SCREENS.filter(x => DIMS[x]).map(x => [x, DIMS[x]]);
   if (!mine) rows.unshift([`Own setup ${setupName(d.width, d.height, d.monitors)}`, src.dims]);
   const cell = (name, dims, p) => {
