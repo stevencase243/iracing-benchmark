@@ -140,7 +140,9 @@ function doPost(e) {
       const fps = sh.getRange(2, COLS.indexOf('Fingerprint') + 1, last - 1, 1).getValues().flat();
       if (fps.indexOf(fp) >= 0) return json_({ok: false, error: 'already submitted'});
     }
-    const sys = r.system, g = (sys.gpus || [])[0] || {}, d = r.test_display || r.display || {};
+    const sys = r.system, d = r.test_display || r.display || {};
+    sys.gpus = gpusMainFirst_(sys.gpus);
+    const g = sys.gpus[0] || {};
     const vr = r.test_mode === 'vr' || d.vr === true;
     const mode = vr ? 'vr' : r.test_mode === 'standard' ? 'standard:' + (r.test_standard || '1080p') : 'mine';
     sh.appendRow([new Date(), String(r.nickname || 'anonymous').slice(0, 32), r.preset,
@@ -161,6 +163,16 @@ function doPost(e) {
 
 /** Old names: "Race" became Medium; early VR runs used a "VR" preset, now VR is a screen and keeps the usual presets. */
 function preset_(p) { return p === 'Race' ? 'Medium' : p === 'VR' ? 'Custom' : p; }
+
+/**
+ * The graphics card iRacing really runs on first. PCs with a CPU that has its own graphics (Ryzen 7000 "AMD Radeon(TM)
+ * Graphics", Intel UHD/Iris) can list that before the real card, so: most video memory first, built-in graphics last.
+ */
+function gpusMainFirst_(gpus) {
+  const builtIn = g => /radeon\(tm\) graphics|radeon graphics$|uhd graphics|iris|intel\(r\) graphics|microsoft basic/i.test(String(g.name || ''));
+  return (Array.isArray(gpus) ? gpus.slice() : []).sort((a, b) =>
+    (builtIn(a) - builtIn(b)) || ((Number(b.vram_mb) || 0) - (Number(a.vram_mb) || 0)));
+}
 
 /** All visible results, best avg fps first (one entry per row). */
 function results_() {
