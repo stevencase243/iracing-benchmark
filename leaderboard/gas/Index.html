@@ -270,6 +270,8 @@ const limit = r => (r.gpu_ms && r.avg) ? (r.gpu_ms >= 0.95 * 1000 / r.avg ? 'gpu
 
 const PRESET_COLOR = {Low: 'var(--low)', Medium: 'var(--medium)', High: 'var(--high)', Highest: 'var(--highest)', Custom: 'var(--custom)', VR: 'var(--vr)'};
 const sceneOf = id => SCENES.find(x => x.id === id) || {id, short: id};
+// Signed-in runs show the Discord name; older runs show the nickname typed in the app.
+const who = r => r.discord_name || r.nickname || 'Anonymous';
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const best = rows => rows.reduce((a, r) => (!a || r.avg > a.avg ? r : a), null);
 
@@ -333,7 +335,7 @@ function summary(rows) {
   const b = rows[0], avg = rows.map(r => +r.avg).filter(x => x > 0), lows = rows.map(r => r.low1).filter(x => x > 0);
   $('summary').innerHTML = `<h3>${esc(boardTitle(screen))}</h3><div class="sub2"><span class="dot" style="--c:${PRESET_COLOR[preset]}"></span> ${esc(preset)} · ${esc(sceneOf(replay).short)}</div>
     ${b ? `<div class="lead"><div class="cap">Leader</div><div class="fps">${fmt(b.avg)}</div><div class="cap" style="margin-top:4px">avg fps</div>
-      <div class="who">${esc(b.nickname || 'Anonymous')}</div><div class="hw">${esc(short(b.cpu))} · ${esc(short(b.gpu))}</div></div>`
+      <div class="who">${esc(who(b))}</div><div class="hw">${esc(short(b.cpu))} · ${esc(short(b.gpu))}</div></div>`
       : '<div class="lead"><div class="cap">Leader</div><div class="fps" style="color:var(--dim)">–</div><div class="hw" style="margin-top:8px">Nobody has run this yet</div></div>'}
     <div class="trio"><div><b>${rows.length}</b>${rows.length === 1 ? 'Result' : 'Results'}</div><div><b>${fmt(median(avg))}</b>Median fps</div><div><b>${fmt(median(lows))}</b>Median 1% low</div></div>
     ${spreadChart(avg)}`;
@@ -342,7 +344,7 @@ function summary(rows) {
 function draw() {
   const q = $('q').value.toLowerCase();
   const base = all.filter(r => r.replay === replay && r.preset === preset && r.screen === screen);
-  const match = r => (!q || [r.cpu, r.gpu, r.nickname].join(' ').toLowerCase().includes(q));
+  const match = r => (!q || [r.cpu, r.gpu, r.nickname, r.discord_name, r.pc_name].join(' ').toLowerCase().includes(q));
   const rows = base.filter(match);
   const ests = estimatedRows(base).filter(match);
   summary(base);
@@ -362,13 +364,13 @@ function draw() {
       <th class="n hide-m">CPU ms</th><th class="n hide-m">GPU ms</th><th class="hide-m">Limit</th><th>CPU / GPU</th><th class="hide-m">Display</th></tr></thead><tbody>` +
     list.map(r => { if (r.est) { const f = r.from, dm = DIMS[screen]; return `<tr class="row est" data-fp="${esc(f.fingerprint)}" title="Estimated from this PC's ${esc(boardTitle(f.screen))} ${esc(f.preset)} run (${fmt(f.avg)} fps). Not a measured result.">
       <td class="rk"><span class="estb">est</span></td>
-      <td class="drv">${esc(r.nickname || 'Anonymous')}<span class="from">from ${esc(boardTitle(f.screen))} · ${esc(f.preset)} · ${fmt(f.avg)} fps</span></td>
+      <td class="drv">${esc(who(r))}<span class="from">from ${esc(boardTitle(f.screen))} · ${esc(f.preset)} · ${fmt(f.avg)} fps</span></td>
       <td class="n fps"><b>${r.est.mark}${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">–</td>
       <td class="n hide-m">–</td><td class="n hide-m">–</td><td class="hide-m"><span class="lim ${r.est.lim}">${r.est.lim.toUpperCase()}</span></td>
       ${hw(r)}${disp(dm[0], dm[1], dm[2])}</tr>`; }
       const i = pos++, l = limit(r), m = String(r.resolution || '').match(/(\d+)\D+(\d+)/) || [, '?', '?']; return `<tr class="row" data-fp="${esc(r.fingerprint)}">
       <td class="rk${i < 3 ? ' p' + (i + 1) : ''}">${i + 1}</td>
-      <td class="drv">${esc(r.nickname || 'Anonymous')}<span class="date">${esc(r.received)}</span></td>
+      <td class="drv">${esc(who(r))}<span class="date">${esc([r.pc_name, r.received].filter(Boolean).join(' · '))}</span></td>
       <td class="n fps"><b>${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
       <td class="n hide-m">${fmt(r.cpu_ms)}</td><td class="n hide-m">${fmt(r.gpu_ms)}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
@@ -473,7 +475,7 @@ function details(fp) {
     const ft = sc.avg_fps ? 1000 / sc.avg_fps : 0, cpu = sc.cpu_ms || median(passes.map(x => x.cpu_ms)), gpu = sc.gpu_ms || median(passes.map(x => x.gpu_ms));
     const mx = Math.max(ft, cpu || 0, gpu || 0, 1);
     $('dbox').innerHTML = `<button class="close" onclick="$('detail').style.display='none'">✕</button>
-      <div class="dhead"><div><h2>${esc(r.nickname || 'Anonymous')}</h2>
+      <div class="dhead"><div><h2>${esc(r.discord_name || r.nickname || 'Anonymous')}${r.pc_name ? ` <span style="color:var(--muted);font-weight:500;font-size:15px">· ${esc(r.pc_name)}</span>` : ''}</h2>
         <div class="sub">${esc((SCENES.find(x => x.id === r.replay) || {}).short || r.replay)} · ${esc(r.preset === 'Race' ? 'Medium' : r.preset)} preset · ${esc(String(r.time_utc || '').slice(0, 10))} · app ${esc(r.app_version)}</div></div>
         <div style="text-align:right"><div class="big num">${fmt(sc.avg_fps)}<small> fps</small></div><div class="sub">${fmt(sc.low1_fps)} 1% low · ${fmt(sc.low01_fps)} 0.1% low</div></div></div>
       <div class="dbody">

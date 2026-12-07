@@ -13,7 +13,7 @@ const SCENE_COLS = ['id', 'title', 'short', 'track', 'time', 'weather', 'cars', 
                     'icon_drive_id', 'start_frame', 'car_number', 'time_of_day', 'precipitation', 'active', 'order'];
 const COLS = ['Received', 'Nickname', 'Preset', 'Avg fps', '1% low', '0.1% low', 'CPU ms', 'GPU ms',
               'CPU', 'GPU', 'GPU driver', 'RAM', 'Resolution', 'Monitors', 'Windows', 'iRacing', 'App',
-              'Replay', 'Hidden', 'Fingerprint', 'JSON', 'Test mode'];
+              'Replay', 'Hidden', 'Fingerprint', 'JSON', 'Test mode', 'Discord ID', 'Discord name', 'PC name'];
 // Leaderboard boards by screen test. The standards are the app's fixed tests (same window, screens and view
 // angle on every PC). A run on someone's own screens goes on a board named after the setup it really ran on,
 // such as "7680×1440 · 3 screens", so runs on the same resolution and screen count are ranked together.
@@ -118,6 +118,15 @@ function check_(r) {
 function doPost(e) {
   let r;
   try { r = JSON.parse(e.postData.contents); } catch (err) { return json_({ok: false, error: 'not JSON'}); }
+  // the per-0.5 s timeline is for the app's own charts: not stored. The sign-in token is checked, never stored.
+  delete r.timeline;
+  const account = r.account || {};
+  delete r.account;
+  const who = account.token ? accountFor_(String(account.token)) : null;
+  if (account.token && !who) return json_({ok: false, error: 'sign in again'});
+  const pcName = String(account.pc_name || r.pc_name || '').slice(0, 40);
+  r.pc_name = pcName;
+  if (who) r.discord_name = who.name;
   const bad = check_(r);
   if (bad) return json_({ok: false, error: bad});
   const lock = LockService.getScriptLock();
@@ -139,7 +148,8 @@ function doPost(e) {
       sys.cpu.name, g.name, g.driver_nvidia || g.driver,
       sys.ram ? sys.ram.total_gb + ' GB ' + sys.ram.speed_mts + ' MT/s' : '',
       vr ? '' : d.width + 'x' + d.height, vr ? '' : d.monitors, sys.windows ? sys.windows.name + ' ' + sys.windows.version : '',
-      r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode]);
+      r.iracing ? r.iracing.version : '', r.app_version, r.replay, '', fp, JSON.stringify(r), mode,
+      who ? who.discord_id : '', who ? who.name : '', pcName]);
     const scr = screen_(mode, d.width + 'x' + d.height, d.monitors);
     const rows = results_().filter(x => x.preset === (r.preset === 'Race' ? 'Medium' : r.preset) && x.replay === r.replay && x.screen === scr);
     const rank = rows.findIndex(x => x.fingerprint === fp) + 1;
@@ -165,7 +175,8 @@ function results_() {
     replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
     own: isOwn_(row[c('Test mode')]),
     fingerprint: row[c('Fingerprint')], json: row[c('JSON')],
-    vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null
+    vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null,
+    discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || ''
   })).sort((a, b) => b.avg - a.avg);
 }
 
@@ -197,8 +208,28 @@ function getScenes() {
   })).sort((a, b) => a.order - b.order);
 }
 
+/**
+ * League numbers for the app's results screen: GET ?stats=1&replay=<id>&preset=<name>&screen=<board, as results_ names it>
+ * [&cpu=<cpu name>] -> {ok, n, avg, best, values: [avg fps of each visible run], best_same_cpu}.
+ */
+function stats_(p) {
+  const rows = results_().filter(x => x.replay === p.replay && x.preset === p.preset && x.screen === p.screen);
+  const vals = rows.map(x => Number(x.avg)).filter(v => v > 0);
+  const out = {ok: true, n: vals.length, avg: vals.length ? round1_(vals.reduce((a, b) => a + b, 0) / vals.length) : null,
+               best: vals.length ? round1_(Math.max.apply(null, vals)) : null, values: vals.map(round1_)};
+  if (p.cpu) {
+    const same = rows.filter(x => String(x.cpu).trim() === String(p.cpu).trim()).map(x => Number(x.avg)).filter(v => v > 0);
+    out.best_same_cpu = same.length ? round1_(Math.max.apply(null, same)) : null;
+  }
+  return out;
+}
+function round1_(v) { return Math.round(v * 10) / 10; }
+
 function doGet(e) {
-  if (e && e.parameter && e.parameter.scenes) return json_({scenes: scenes_()});
+  const p = (e && e.parameter) || {};
+  if (p.scenes) return json_({scenes: scenes_()});
+  if (p.stats) return json_(stats_(p));
+  if (p.login || p.code || p.error || p.login_status) return login_(p);
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('iRacing Benchmark leaderboard')
     .setFaviconUrl('https://raw.githubusercontent.com/stevencase243/iracing-benchmark/main/irbench/assets/icon_256.png')
