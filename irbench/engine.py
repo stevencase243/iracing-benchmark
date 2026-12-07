@@ -649,10 +649,19 @@ class Run:
                     raise BenchError("Couldn't read the frame rate from iRacing during the VR test.")
                 if pm_res:
                     res["presentmon_avg_fps"] = pm_res["avg_fps"]
+                # the headset caps fps, so frame work (share of each frame the CPU / GPU are busy) is what
+                # shows a setting's cost; it comes from iRacing's own counters here
+                work = frames.work_from_sim(f"{stem}_sim.csv")
+                if work:
+                    res.update(cpu_ms=work["cpu_ms"], gpu_ms=work["gpu_ms"], work_p99_ms=work["work_p99_ms"])
+                    res["work_source"] = "iracing_counters"
             else:
                 res["fps_source"] = "presentmon"
+                res["work_source"] = "presentmon"
         elif not res:
             raise BenchError("PresentMon recorded no frames. Try running this program as administrator.")
+        else:
+            res["work_source"] = "presentmon"
         res.update(pc=sysmon.summarise(stem), iracing_counters=sim,
                    background=sysinfo.background(before, after, self.seconds + 2, os.cpu_count() or 1))
         return res

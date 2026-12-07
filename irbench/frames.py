@@ -14,6 +14,12 @@ def _f(row, *names):
     return None
 
 
+def worst_mean(values, frac):
+    """Mean of the largest `frac` share of values (at least one): the same idea as the app's 1% lows."""
+    worst = sorted(values, reverse=True)
+    return statistics.mean(worst[: max(1, int(len(worst) * frac))])
+
+
 def summarise(path, target=45.0):
     frames, gpu, cpu = [], [], []
     with open(path, newline="", encoding="utf-8-sig") as f:
@@ -34,6 +40,7 @@ def summarise(path, target=45.0):
     g = [x for x in gpu if x is not None]
     c = [x for x in cpu if x is not None]
     pairs = [(a, b) for a, b in zip(frames, gpu) if b is not None]
+    work = [max(a, b) for a, b in zip(cpu, gpu) if a is not None and b is not None]
     return {
         "seconds": round(secs, 1),
         "frames": len(frames),
@@ -45,6 +52,7 @@ def summarise(path, target=45.0):
         "cpu_ms": round(statistics.median(c), 2) if c else None,
         "gpu_ms": round(statistics.median(g), 2) if g else None,
         "gpu_bound_pct": round(sum(1 for a, b in pairs if b >= 0.95 * a) / len(pairs) * 100, 1) if pairs else None,
+        "work_p99_ms": round(worst_mean(work, 0.01), 2) if work else None,
     }
 
 
@@ -67,3 +75,28 @@ def from_sim(path):
     return {"seconds": round(len(vals) / 10, 1), "frames": None, "avg_fps": round(statistics.mean(vals), 2),
             "low1_fps": round(low(0.01), 2), "low01_fps": round(worst[0], 2), "cpu_ms": None, "gpu_ms": None,
             "fps_source": "iracing"}
+
+
+def work_from_sim(path):
+    """CPU and GPU work per frame from iRacing's own counters (sampled 10 times a second). They are the share
+    of the frame each one is busy, so they still show a setting's cost when the VR headset caps the frame rate.
+    Returns {cpu_ms, gpu_ms, work_ms, work_p99_ms, samples}, or None with fewer than 20 usable samples."""
+    cpu, gpu = [], []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            try:
+                fps = float(row.get("FrameRate") or 0)
+                c, g = float(row.get("CpuUsageFG") or 0), float(row.get("GpuUsage") or 0)
+            except ValueError:
+                continue
+            if fps <= 0 or (c <= 0 and g <= 0):
+                continue
+            ft = 1000 / fps
+            cpu.append(c * ft)
+            gpu.append(g * ft)
+    if len(cpu) < 20:
+        return None
+    work = [max(a, b) for a, b in zip(cpu, gpu)]
+    return {"cpu_ms": round(statistics.mean(cpu), 3), "gpu_ms": round(statistics.mean(gpu), 3),
+            "work_ms": round(statistics.mean(work), 3), "work_p99_ms": round(worst_mean(work, 0.01), 3),
+            "samples": len(cpu)}
