@@ -209,13 +209,15 @@ function getScenes() {
 }
 
 /**
- * League numbers for the app's results screen: GET ?stats=1&replay=<id>&preset=<name>&screen=<board, as results_ names it>
- * [&cpu=<cpu name>] -> {ok, n, avg, best, values: [avg fps of each visible run], best_same_cpu}.
+ * League numbers for the app's results screen: GET ?stats=1&replay=<id>&preset=<name>&mode=<standard:triples-1440p|vr|mine>
+ * [&res=7680x1440&mon=3 for mine] [&cpu=<cpu name>] (or &screen=<board name> instead of mode) -> {ok, n, avg, best, values: [avg fps of each visible run], best_same_cpu}.
  */
 function stats_(p) {
-  const rows = results_().filter(x => x.replay === p.replay && x.preset === p.preset && x.screen === p.screen);
+  // the board comes from the run's test mode (and for "mine" its resolution and screen count), as results_ names it
+  const board = p.screen || screen_(p.mode, p.res, p.mon);
+  const rows = results_().filter(x => x.replay === p.replay && x.preset === p.preset && x.screen === board);
   const vals = rows.map(x => Number(x.avg)).filter(v => v > 0);
-  const out = {ok: true, n: vals.length, avg: vals.length ? round1_(vals.reduce((a, b) => a + b, 0) / vals.length) : null,
+  const out = {ok: true, screen: board, n: vals.length, avg: vals.length ? round1_(vals.reduce((a, b) => a + b, 0) / vals.length) : null,
                best: vals.length ? round1_(Math.max.apply(null, vals)) : null, values: vals.map(round1_)};
   if (p.cpu) {
     const same = rows.filter(x => String(x.cpu).trim() === String(p.cpu).trim()).map(x => Number(x.avg)).filter(v => v > 0);
