@@ -837,6 +837,15 @@ class App(ctk.CTk):
         self.reco_btn = ctk.CTkButton(gl, text="Recommend settings", height=34, font=font(13, "bold"), fg_color=CARD2,
                                       hover_color=LINE, text_color=TEXT, command=self.recommend)
         self.reco_btn.pack(side="left", fill="x", expand=True)
+        gk = tk.Frame(side, bg=CARD)
+        gk.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
+        tk.Label(gk, text="Aim for", font=tkfont(11), fg=MUTED, bg=CARD).pack(side="left")
+        self.goal_kind = ctk.CTkSegmentedButton(gk, values=["Average", "1% low"], font=font(12), height=28,
+                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                                                unselected_color=CARD2, unselected_hover_color=LINE, fg_color=CARD2)
+        self.goal_kind.set("Average")
+        self.goal_kind.pack(side="left", padx=(_px(8), 0))
+        tk.Label(gk, text="1% low = steady in a pack", font=tkfont(10), fg=DIM, bg=CARD).pack(side="left", padx=(_px(8), 0))
         self.undo_btn = ctk.CTkButton(side, text="", height=28, font=font(12), fg_color="transparent",
                                       hover_color=CARD2, text_color=MUTED, command=self.undo_change)
         self.undo_btn.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
@@ -1553,6 +1562,10 @@ class App(ctk.CTk):
                     self.load_estimator()
                     self.show_presets()
                     self.go("Results")
+                    if getattr(self, "reco_plan", None):
+                        self.reco_tested(s["result"])
+                if s.get("end") and not s.get("result"):
+                    self.reco_plan = None
                 if "result" in s or s.get("end"):
                     self.run_obj = None
                     if getattr(self, "stop_key", None):
@@ -1596,8 +1609,50 @@ class App(ctk.CTk):
         except OSError as e:
             messagebox.showerror("iRacing settings", f"Couldn't read your iRacing settings: {e}")
             return
-        changes, f0, f1 = estimate.recommend(est, mine, goal)
-        RecoWindow(self, goal, changes, f0, f1, warn)
+        target = "low" if self.goal_kind.get() == "1% low" else "avg"
+        goal_avg = goal / est.low_ratio if target == "low" else goal
+        changes, f0, f1 = estimate.recommend(est, mine, goal_avg)
+        RecoWindow(self, {"goal": goal, "target": target, "goal_avg": goal_avg, "est": est, "own": mine,
+                          "changes": changes, "f0": f0, "f1": f1, "warn": warn, "round": 0, "keep": set()})
+
+    def test_reco(self, plan):
+        """Run the benchmark on the user's own screens with their own settings plus the recommended changes.
+        The recommendation window comes back with the measured result."""
+        if self.run_obj:
+            return False
+        lbl = next((l for l, k in self.MODES.items() if k == "mine"), None)
+        if lbl:
+            self.mode_menu.set(lbl)
+            self.mode_changed(lbl)
+        self.load_preset(presets.MINE)
+        self.fill({**self.current(), **{k: str(b) for k, (a, b) in plan["testing"].items()}})
+        self.reco_plan = plan
+        self.go("Home")
+        self.start()
+        if not self.run_obj:
+            self.reco_plan = None
+            return False
+        return True
+
+    def reco_tested(self, result):
+        """A recommendation test finished: measure it against the goal and work out a next step if it's short."""
+        p, self.reco_plan = self.reco_plan, None
+        sc = next((x for x in self.scenes if x["id"] == result.get("replay")), None) or result.get("scene")
+        try:
+            est = estimate.Estimator(result, sc)
+        except (KeyError, TypeError, ZeroDivisionError):
+            return
+        p["tested"], p["tested_est"], p["tested_changes"] = result, p["testing_est"], p["testing"]
+        got = result["score"].get("low1_fps") if p["target"] == "low" else result["score"]["avg_fps"]
+        p["changes_next"] = {}
+        if (got or 0) < p["goal"] - 0.5 and p["round"] < RecoWindow.ROUNDS:
+            p["est"] = est
+            p["goal_avg"] = p["goal"] / est.low_ratio if p["target"] == "low" else p["goal"]
+            tested = {k: str(v) for k, v in result.get("settings", {}).items()}
+            p["changes_next"], _f0, p["f1"] = estimate.recommend(est, tested, p["goal_avg"], keep=p.get("keep", ()))
+        p["est"] = est
+        p["warn"] = ""
+        RecoWindow(self, p)
 
     def apply_changes(self, changes):
         lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, a)}  >  {_shown(k, b)}" for k, (a, b) in changes.items())
@@ -1804,57 +1859,157 @@ def _shown(key, v):
 
 
 class RecoWindow(ctk.CTkToplevel):
-    """The recommended changes, before and after, with a button that makes them in the user's iRacing."""
+    """Recommended settings for an fps goal. Each line can be kept as it is; Test these settings runs the
+    benchmark with them on the user's own screens, and the window comes back with the measured fps, adjusting
+    from the real result when it falls short. Change my iRacing settings writes them to the user's own file."""
 
-    def __init__(self, app, goal, changes, f0, f1, warn):
+    ROUNDS = 3
+
+    def __init__(self, app, plan):
         super().__init__(app, fg_color=BG)
-        self.app, self.changes = app, changes
+        self.app, self.plan = app, plan
+        self.keep = set(plan.get("keep", ()))
         self.title("Recommended settings")
-        self.geometry("620x640")
+        self.geometry("660x700")
         self.transient(app)
         self.after(100, self.lift)
-        pad = dict(padx=24)
-        ctk.CTkLabel(self, text=f"Settings for {goal:.0f} fps", font=font(22, "bold"), text_color=TEXT
-                     ).pack(anchor="w", pady=(20, 0), **pad)
-        if not changes:
-            head = f"Your own settings already fit: estimated ≈ {f0:.0f} fps. Nothing to change."
-        elif f1 + 0.5 < goal:
-            head = (f"Estimated ≈ {f0:.0f} fps with your own settings, ≈ {f1:.0f} with these. That's as close as "
-                    "settings alone get (cars, screen size or the PC itself are the limit).")
-        elif f1 < f0:
-            head = f"Estimated ≈ {f0:.0f} fps with your own settings, ≈ {f1:.0f} fps with these."
+        self.body = ctk.CTkFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True)
+        self.draw()
+
+    # plan: goal, target ("avg" or "low"), est (Estimator), own (user's settings), start (settings the
+    # recommendation starts from), changes {key: (own, new)}, f0/f1 (estimated avg), tested (result or None),
+    # round, warn
+    def figures(self, avg):
+        p = self.plan
+        low = avg * p["est"].low_ratio
+        return f"≈ {avg:.0f} fps, 1% low ≈ {low:.0f}"
+
+    def draw(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+        p, pad = self.plan, dict(padx=24)
+        what = "1% low" if p["target"] == "low" else "average"
+        ctk.CTkLabel(self.body, text=f"Settings for {p['goal']:.0f} fps ({what})", font=font(22, "bold"),
+                     text_color=TEXT).pack(anchor="w", pady=(20, 0), **pad)
+        t = p.get("tested")
+        if t:
+            sc = t["score"]
+            got = sc.get("low1_fps") if p["target"] == "low" else sc["avg_fps"]
+            met = got and got >= p["goal"] - 0.5
+            head = (f"Tested on your PC: {sc['avg_fps']:.1f} fps, 1% low {sc.get('low1_fps') or 0:.1f} "
+                    f"(estimated {self.figures(p['tested_est'])}). ")
+            if met:
+                head += "Goal reached. These are the settings to race with."
+            elif p["changes_next"]:
+                head += (f"Short of the goal, so the next step below starts from what was measured: "
+                         f"{self.figures(p['f1'])}.")
+            else:
+                head += "That's as close as settings alone get: cars, screen size or the PC itself are the limit."
+            color = GOOD if met else ACCENT
+            ctk.CTkLabel(self.body, text=head, font=font(13, "bold"), text_color=color, wraplength=600,
+                         justify="left").pack(anchor="w", pady=(4, 0), **pad)
         else:
-            head = f"You have room to spare: ≈ {f0:.0f} fps now. These add detail and keep ≈ {f1:.0f} fps."
-        ctk.CTkLabel(self, text=head, font=font(13), text_color=MUTED, wraplength=560, justify="left"
-                     ).pack(anchor="w", pady=(4, 0), **pad)
-        if warn:
-            ctk.CTkLabel(self, text=warn, font=font(12, "bold"), text_color=ACCENT, wraplength=560, justify="left"
-                         ).pack(anchor="w", pady=(6, 0), **pad)
-        box = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14)
+            if not p["changes"]:
+                head = f"Your own settings already fit: {self.figures(p['f0'])}. Nothing to change."
+            elif p["f1"] + 0.5 < p["goal_avg"]:
+                head = (f"Your own settings: {self.figures(p['f0'])}. With these: {self.figures(p['f1'])}. That's as "
+                        "close as settings alone get (cars, screen size or the PC itself are the limit).")
+            else:
+                head = f"Your own settings: {self.figures(p['f0'])}. With these: {self.figures(p['f1'])}."
+            ctk.CTkLabel(self.body, text=head, font=font(13), text_color=MUTED, wraplength=600, justify="left"
+                         ).pack(anchor="w", pady=(4, 0), **pad)
+            ctk.CTkLabel(self.body, text="These are estimates. Test these settings runs the benchmark with them on "
+                         "your own screens and checks.", font=font(12), text_color=DIM, wraplength=600,
+                         justify="left").pack(anchor="w", pady=(2, 0), **pad)
+        if p.get("warn"):
+            ctk.CTkLabel(self.body, text=p["warn"], font=font(12, "bold"), text_color=ACCENT, wraplength=600,
+                         justify="left").pack(anchor="w", pady=(6, 0), **pad)
+        box = ctk.CTkScrollableFrame(self.body, fg_color=CARD, corner_radius=14)
         box.pack(fill="both", expand=True, pady=14, **pad)
-        box.grid_columnconfigure(0, weight=1)
-        for i, (k, (a, b)) in enumerate(changes.items()):
-            rough = "" if k in estimate.MEASURED else "  (rough)"
-            ctk.CTkLabel(box, text=options.info(k)[0] + rough, font=font(13, "bold"), text_color=TEXT, anchor="w"
-                         ).grid(row=i, column=0, sticky="w", padx=10, pady=4)
-            ctk.CTkLabel(box, text=_shown(k, a), font=font(13), text_color=MUTED).grid(row=i, column=1, padx=6)
-            ctk.CTkLabel(box, text="→", font=font(13), text_color=DIM).grid(row=i, column=2, padx=4)
-            ctk.CTkLabel(box, text=_shown(k, b), font=font(13, "bold"), text_color=ACCENT).grid(row=i, column=3,
-                                                                                               padx=(6, 10))
-        ctk.CTkLabel(self, text="Only graphics detail is changed. Your screens, resolution, view angle (FOV), "
-                     "cockpit mirrors, wheel and reflections stay as they are.", font=font(11), text_color=DIM,
-                     wraplength=560, justify="left").pack(anchor="w", **pad)
-        bt = ctk.CTkFrame(self, fg_color="transparent")
+        box.grid_columnconfigure(1, weight=1)
+        shown = p["changes"]
+        if t and p["changes_next"]:
+            shown = p["changes_next"]
+            tk.Label(box, text="NEXT STEP, FROM THE TESTED SETTINGS", font=tkfont(10, "bold"), fg=DIM, bg=CARD
+                     ).grid(row=0, column=0, columnspan=5, sticky="w", padx=10, pady=(4, 2))
+        elif t:
+            tk.Label(box, text="TESTED CHANGES FROM YOUR OWN SETTINGS", font=tkfont(10, "bold"), fg=DIM, bg=CARD
+                     ).grid(row=0, column=0, columnspan=5, sticky="w", padx=10, pady=(4, 2))
+        rows = list(shown.items())
+        if not t:
+            rows += [(k, (p["own"].get(k, ""), None)) for k in sorted(self.keep)]
+        for i, (k, (a, b)) in enumerate(rows, start=1):
+            if not t:
+                var = tk.BooleanVar(value=k in self.keep)
+                ctk.CTkCheckBox(box, text="", variable=var, width=22, checkbox_width=18, checkbox_height=18,
+                                fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=LINE,
+                                command=lambda k=k: self.toggle_keep(k)).grid(row=i, column=0, padx=(10, 0))
+            name = options.info(k)[0] + ("" if k in estimate.MEASURED else "  (rough)")
+            ctk.CTkLabel(box, text=name, font=font(13, "bold"), text_color=TEXT, anchor="w"
+                         ).grid(row=i, column=1, sticky="w", padx=8, pady=4)
+            ctk.CTkLabel(box, text=_shown(k, a), font=font(13), text_color=MUTED).grid(row=i, column=2, padx=6)
+            ctk.CTkLabel(box, text="→", font=font(13), text_color=DIM).grid(row=i, column=3, padx=4)
+            ctk.CTkLabel(box, text="kept" if b is None else _shown(k, b), font=font(13, "bold"),
+                         text_color=MUTED if b is None else ACCENT).grid(row=i, column=4, padx=(6, 10))
+        note = ("Tick a line to keep that setting as it is; the rest is worked out again. " if not t else "") + \
+            ("Only graphics detail is changed. Your screens, resolution, view angle (FOV), cockpit mirrors, wheel "
+             "and reflections stay as they are. (rough) means the cost of that setting is a guess, not measured yet.")
+        ctk.CTkLabel(self.body, text=note, font=font(11), text_color=DIM, wraplength=600, justify="left"
+                     ).pack(anchor="w", **pad)
+        bt = ctk.CTkFrame(self.body, fg_color="transparent")
         bt.pack(fill="x", pady=(10, 20), **pad)
         ctk.CTkButton(bt, text="Close", height=38, font=font(13), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
                       command=self.destroy).pack(side="right")
-        if changes:
-            ctk.CTkButton(bt, text="Change my iRacing settings", height=38, font=font(14, "bold"), fg_color=ACCENT,
-                          hover_color=ACCENT_HOVER, text_color="#111111", command=self.apply
+        final = self.final_changes()
+        if final:
+            ctk.CTkButton(bt, text="Change my iRacing settings", height=38, font=font(13, "bold"), fg_color=CARD2,
+                          hover_color=LINE, text_color=TEXT, command=self.apply).pack(side="right", padx=(0, 10))
+        nxt = self.next_test()
+        if nxt is not None:
+            label = "Test these settings" if not t else f"Test again ({p['round'] + 1} of {self.ROUNDS})"
+            ctk.CTkButton(bt, text="▶  " + label, height=38, font=font(14, "bold"), fg_color=ACCENT,
+                          hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.test
                           ).pack(side="right", padx=(0, 10))
 
+    def toggle_keep(self, k):
+        self.keep ^= {k}
+        p = self.plan
+        p["changes"], p["f0"], p["f1"] = estimate.recommend(p["est"], p["own"], p["goal_avg"], keep=self.keep)
+        p["keep"] = set(self.keep)
+        self.draw()
+
+    def final_changes(self):
+        """What would be written to the user's own file: the tested settings when there's a test, else the plan."""
+        p = self.plan
+        return p["tested_changes"] if p.get("tested") else p["changes"]
+
+    def next_test(self):
+        """The full change set the next test would run, or None when there's nothing more to test."""
+        p = self.plan
+        if not p.get("tested"):
+            return p["changes"] or None
+        if p["round"] >= self.ROUNDS or not p["changes_next"]:
+            return None
+        merged = dict(p["tested_changes"])
+        for k, (_a, b) in p["changes_next"].items():
+            merged[k] = (p["own"].get(k), b)
+        return {k: v for k, v in merged.items() if str(v[0]) != str(v[1])}
+
+    def test(self):
+        changes = self.next_test()
+        if changes is None:
+            return
+        p = dict(self.plan)
+        p["round"] = p.get("round", 0) + 1
+        p["testing"] = changes
+        p["testing_est"] = p["est"].fps({**p["own"], **{k: b for k, (a, b) in changes.items()}}) \
+            if not p.get("tested") else p["f1"]
+        if self.app.test_reco(p):
+            self.destroy()
+
     def apply(self):
-        if self.app.apply_changes(self.changes):
+        if self.app.apply_changes(self.final_changes()):
             self.destroy()
 
 

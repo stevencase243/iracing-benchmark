@@ -96,6 +96,9 @@ class Estimator:
         self.cpu0 = sc.get("cpu_ms") or 1000 / self.fps0
         self.gpu0 = sc.get("gpu_ms") or 0.7 * 1000 / self.fps0
         self.base = {k: str(v) for k, v in result.get("settings", {}).items()}
+        low = sc.get("low1_fps")
+        # 1% low as a share of the average on this run: fps dips in a pack scale with the average
+        self.low_ratio = min(1.0, low / self.fps0) if low else 0.75
         self.cost0 = _cost(self.base, scene)
 
     def fps(self, settings):
@@ -197,23 +200,23 @@ def _moves(s, down, skip=()):
 HEADROOM = 1.08       # when adding detail, keep the estimate this far above the goal (fps dips in a crowd)
 
 
-def recommend(est, start, goal):
+def recommend(est, start, goal, keep=()):
     """Settings changes from `start` (the user's own settings) that reach `goal` fps by the estimate.
     Below the goal it gives up the least noticeable detail per fps first; above it, it adds detail that
-    keeps the goal. Returns (changes {key: (before, after)}, estimated fps before, estimated fps after)."""
+    keeps the goal. Settings in `keep` are left as they are. Returns (changes {key: (before, after)}, estimated fps before, estimated fps after)."""
     s = {k: str(v) for k, v in start.items()}
     f0 = f = est.fps(s)
     for _ in range(80):
         if f < goal * (HEADROOM if f0 >= goal * HEADROOM else 1):
             best = None
-            for k, v, w in _moves(s, True, _unseen(est.scene)):
+            for k, v, w in _moves(s, True, set(_unseen(est.scene)) | set(keep)):
                 t = dict(s, **{k: v})
                 gain = est.fps(t) - f
                 if gain > 0.3 and (best is None or gain / w > best[0]):
                     best = (gain / w, k, v)
         else:
             best = None
-            for k, v, w in _moves(s, False, _unseen(est.scene)):
+            for k, v, w in _moves(s, False, set(_unseen(est.scene)) | set(keep)):
                 t = dict(s, **{k: v})
                 cost = f - est.fps(t)
                 if est.fps(t) >= goal * HEADROOM and (best is None or w / max(cost, 0.01) > best[0]):
