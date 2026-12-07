@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
-from .inifile import Ini, default_path
+from .inifile import DRIVE, REPLAY, Ini, default_path
 
 __version__ = "0.5.1"
 SIM = "iRacingSim64DX11.exe"
@@ -786,24 +786,34 @@ class Run:
 LAST_CHANGE = APPDATA / "last_settings_change.json"
 
 
-def change_own(changes, ini_path=None):
-    """Write {key: new value} to the user's own [Graphics Options] and nothing else: no display, screen,
-    view angle or other section is touched. Backs the file up first; undo_own() puts it back."""
-    ini_path = Path(ini_path or default_path())
+def _own_change_ok():
     if sim_running():
         raise BenchError("Close the iRacing sim first. It saves its own settings when it closes and would undo this.")
     if MARKER.exists() or unrestored():
         raise BenchError("A benchmark test hasn't finished putting your settings back yet.")
+
+
+def change_own(changes, ini_path=None):
+    """Write {key: new value} to the user's own [Graphics Options], and to [Replay Graphics] for the keys that
+    has, so replays look and run like driving; no display, screen, view angle or other section is touched.
+    Backs the file up first; undo_own() puts it back."""
+    ini_path = Path(ini_path or default_path())
+    _own_change_ok()
     keep_originals(ini_path)
     backup = BACKUPS / f"before_change_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
     shutil.copy2(ini_path, backup)
     ini = Ini(ini_path)
+    replay = ini.section(REPLAY)
     for k, v in changes.items():
-        if not ini.set("Graphics Options", k, v):
+        if not ini.set(DRIVE, k, v):
             raise BenchError(f"{k} isn't in your iRacing settings file. Nothing was changed.")
+        if k in replay:
+            ini.set(REPLAY, k, v)
     ini.save()
-    now = Ini(ini_path).section("Graphics Options")
-    bad = [k for k, v in changes.items() if now.get(k, ("",))[0] != str(v)]
+    after = Ini(ini_path)
+    now, now_r = after.section(DRIVE), after.section(REPLAY)
+    bad = [k for k, v in changes.items()
+           if now.get(k, ("",))[0] != str(v) or (k in replay and now_r.get(k, ("",))[0] != str(v))]
     if bad:
         shutil.copy2(backup, ini_path)
         raise BenchError("Couldn't write " + ", ".join(bad) + ". Nothing was changed.")
@@ -815,14 +825,56 @@ def change_own(changes, ini_path=None):
     return backup
 
 
+def replay_differences(ini_path):
+    """{key: (replay value, in-car value)} for the replay settings that differ from in-car."""
+    ini = Ini(ini_path)
+    drive, replay = ini.section(DRIVE), ini.section(REPLAY)
+    return {k: (v[0], drive[k][0]) for k, v in replay.items() if k in drive and drive[k][0] != v[0]}
+
+
+def sync_replay(ini_paths):
+    """Copy the in-car value of every replay setting into [Replay Graphics], in each file given that exists,
+    so replays match driving 1-1. Backs each changed file up; undo_own() puts them all back.
+    Returns {file: {key: (old replay value, new)}} for the files that changed."""
+    _own_change_ok()
+    ts = f"{datetime.now():%Y-%m-%d_%H%M%S}"
+    changed, pairs = {}, []
+    for path in (Path(p) for p in ini_paths):
+        if not path.exists():
+            continue
+        diff = replay_differences(path)
+        if not diff:
+            continue
+        keep_originals(path)
+        backup = BACKUPS / f"before_sync_{path.stem}_{ts}.ini"
+        shutil.copy2(path, backup)
+        ini = Ini(path)
+        for k, (_old, new) in diff.items():
+            ini.set(REPLAY, k, new)
+        ini.save()
+        if replay_differences(path):
+            shutil.copy2(backup, path)
+            for b, live in pairs:
+                shutil.copy2(b, live)
+            raise BenchError(f"Couldn't write the replay settings in {path.name}. Nothing was changed.")
+        pairs.append((str(backup), str(path)))
+        changed[str(path)] = diff
+    if pairs:
+        LAST_CHANGE.write_text(json.dumps({"ini": pairs[0][1], "backup": pairs[0][0], "pairs": pairs,
+                                           "changes": {f: {k: n for k, (_o, n) in d.items()} for f, d in
+                                                       changed.items()},
+                                           "time": f"{datetime.now():%Y-%m-%d %H:%M}"}))
+    return changed
+
+
 def undo_own():
-    """Put back the settings file from before the last change_own()."""
+    """Put back the settings file(s) from before the last change_own() or sync_replay()."""
     if not LAST_CHANGE.exists():
         raise BenchError("There's no settings change to undo.")
     if sim_running():
         raise BenchError("Close the iRacing sim first.")
     m = json.loads(LAST_CHANGE.read_text())
-    put_back([(m["backup"], m["ini"])])
+    put_back([tuple(pr) for pr in m["pairs"]] if m.get("pairs") else [(m["backup"], m["ini"])])
     LAST_CHANGE.unlink()
     return m
 

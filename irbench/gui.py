@@ -859,6 +859,9 @@ class App(ctk.CTk):
                                       hover_color=CARD2, text_color=MUTED, command=self.undo_change)
         self.undo_btn.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
         self.show_undo()
+        ctk.CTkButton(side, text="⇄  Make replay settings match in-car", height=32, font=font(12), fg_color=CARD2,
+                      hover_color=LINE, text_color=TEXT, command=self.sync_replay).pack(fill="x", padx=_px(20),
+                                                                                        pady=(_px(14), 0))
         ctk.CTkButton(side, text="Results and analysis files", height=32, font=font(12), fg_color=CARD2,
                       hover_color=LINE, text_color=TEXT, command=self.open_results).pack(fill="x", padx=_px(20), pady=(_px(14), 0))
         tk.Label(side, text="LOG", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(20), pady=(_px(18), _px(4)))
@@ -1612,7 +1615,7 @@ class App(ctk.CTk):
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
             return
-        profile = profile or estimate.latest_profile(self.scene["id"])
+        profile = pick_profile(profile, self.MODES[self.mode_menu.get()], estimate.latest_profile(self.scene["id"]))
         src = reco_source(profile)
         if profile:
             est, warn = estimate.MeasuredEstimator(profile, self.scene), ""
@@ -1721,8 +1724,10 @@ class App(ctk.CTk):
 
     def apply_changes(self, changes, ini_path=None):
         lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, a)}  >  {_shown(k, b)}" for k, (a, b) in changes.items())
+        where = file_label(ini_path or engine.default_path())
         if not messagebox.askyesno("Change your iRacing settings?",
-                                   f"These settings will be changed in your own iRacing graphics settings:\n\n{lines}\n\n"
+                                   f"These settings will be changed in your own {where} iRacing graphics settings, for "
+                                   f"driving and for replays:\n\n{lines}\n\n"
                                    "Nothing else changes: not your screens, resolution or view angle. A backup is made "
                                    "first, and Undo puts it back."):
             return False
@@ -1735,6 +1740,40 @@ class App(ctk.CTk):
         self.set_status("Your iRacing settings were changed. Undo is below.")
         self.show_undo()
         return True
+
+    def sync_replay(self):
+        """Copy the in-car graphics settings to the replay ones, in the file for the display mode chosen on Home."""
+        mode = self.MODES[self.mode_menu.get()]
+        path = display_file(mode)
+        where = file_label(path)
+        if not path.exists():
+            messagebox.showinfo("Replay settings", f"Couldn't find your {where} iRacing settings ({path.name}). "
+                                "Run iRacing in that display mode once, close it, then try again.")
+            return
+        try:
+            diff = engine.replay_differences(path)
+        except OSError as e:
+            messagebox.showerror("Replay settings", f"Couldn't read your iRacing settings: {e}")
+            return
+        if not diff:
+            messagebox.showinfo("Replay settings", f"Your {where} replay settings already match in-car.")
+            return
+        lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, old)}  >  {_shown(k, new)}"
+                          for k, (old, new) in list(diff.items())[:20])
+        more = f"\n...and {len(diff) - 20} more" if len(diff) > 20 else ""
+        if not messagebox.askyesno("Make replay settings match in-car?",
+                                   f"Your {where} replay settings will be set to your in-car ones (the display mode "
+                                   f"chosen on Home):\n\n{lines}{more}\n\nIn-car settings don't change. A backup is "
+                                   "made first, and Undo puts it back."):
+            return
+        try:
+            engine.sync_replay([path])
+        except (engine.BenchError, OSError) as e:
+            messagebox.showerror("Not changed", str(e))
+            return
+        self.log(f"Your {where} replay settings now match in-car ({len(diff)} changed).")
+        self.set_status("Replay settings now match in-car. Undo is below.")
+        self.show_undo()
 
     def show_undo(self):
         if engine.LAST_CHANGE.exists():
@@ -1922,6 +1961,25 @@ def reco_source(profile):
     d = inspect.signature(engine.Run).parameters
     return {"ini_path": engine.default_path(), "test_mode": "mine", "passes": d["passes"].default,
             "seconds": d["seconds"].default, "warmup": d["warmup"].default, "measured": False}
+
+
+def display_file(mode):
+    """The settings file iRacing uses in this display mode: the VR (OpenXR) file in VR, else the monitor one."""
+    return engine.vr_ini_path() if mode == "vr" else engine.default_path()
+
+
+def file_label(path):
+    """How a settings file is named to the person: by its display mode."""
+    return "VR (OpenXR)" if "openxr" in Path(path).name.lower() else "monitor"
+
+
+def pick_profile(given, mode, latest):
+    """The sweep profile a recommendation works from: the one picked on the Sweep page; else, on the Home page,
+    the newest VR sweep only when the display mode is VR (a monitor recommendation uses the monitor
+    estimates and writes the monitor settings)."""
+    if given:
+        return given
+    return latest if mode == "vr" else None
 
 
 def drop_neutral(changes):
