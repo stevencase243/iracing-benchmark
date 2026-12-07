@@ -1,63 +1,114 @@
 # iRacing Benchmark
 
-Plays a standard iRacing replay (a "scene", like the tests in 3DMark) on your PC and measures fps, so results can be compared between PCs on a public leaderboard. Two Daytona night scenes (rain and dry, 60 cars) come with it; new scenes appear in the app as they're added.
+A fair, repeatable fps test for iRacing, made for our league. It plays the same iRacing replay on every PC (Daytona at night, 60 cars, rain or dry), with the same settings and screen size, and measures fps. That lets you:
 
-**Download:** from the [latest release](../../releases/latest), get `iRacingBenchmark.zip` the first time: it holds the app and both replays (about 270 MB). To update, get the small `iRacingBenchmark-app-only.zip` instead: the app copied the replays into `Documents\iRacing\replay` the first time, so it doesn't need them again. The replays aren't in the code itself because they are 225 MB and 317 MB, over GitHub's 100 MB limit for files in a repository, so they ship in the release instead.
+- **Compare your PC with everyone else's** on the [league leaderboard](https://script.google.com/macros/s/AKfycbxX83Roub5AEzdaUwTOd0lYsK1m1giKzUCViKhPf4UFwCi1FR4w_EOtkbaSRqiD81_Eaw/exec).
+- **Find the iRacing settings that reach your fps goal** on your own PC, from measurements instead of forum guesses.
+- **See what is holding your PC back** (CPU or GPU, throttling, video memory, stutter, background apps), and hand the full logs to an AI to dig in.
 
-**Leaderboard:** [iRacing Benchmark leaderboard](https://script.google.com/macros/s/AKfycbxX83Roub5AEzdaUwTOd0lYsK1m1giKzUCViKhPf4UFwCi1FR4w_EOtkbaSRqiD81_Eaw/exec). The headline tests are Triples 1440p and Ultrawide 1440p.
+Your own iRacing settings are always put back afterwards, checked byte for byte.
 
-## Using it
+![Home](docs/screenshots/home.png)
 
-The window has four tabs. **Home** shows the scene, your PC name and Discord sign-in, and the Run panel: pick the screen test, then a preset (each shows your latest run on that scene and screen). **Results** shows your score against the league, your presets' fps over a measured pass with CPU and GPU load, and a summary table. **Leaderboard** opens the leaderboard. **Settings** has every graphics setting, the fps-goal recommendations and the log. Signing in with Discord ties your runs from every PC to you; each result also carries the PC's name.
-**Before you start:** in the iRacing app, check the display mode in the top-right corner. Pick **Monitor** for every screen test, or **OpenXR** for the VR test. In any other mode iRacing reads its VR settings file and ignores the screen settings the test sets, so a triples test shows on one screen.
+## Download
 
-1. Unzip `iRacingBenchmark.zip` anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`. The two Daytona replays are inside, and the app copies them into `Documents\iRacing\replay` the first time you use them. Replays for newer scenes are downloaded when you first run them.
-2. Start `iRacingBenchmark.exe` and click Yes when Windows asks for administrator rights (needed to measure frame times). It opens on your last result and its settings, with the screen test that matches your own setup already picked. Pick a scene, a preset and a screen test. The presets are Low, Medium, High and Highest (Medium is the tuned race setup), plus **My settings**, which starts from your own iRacing graphics settings as they are now (your file is only read, never changed), so you can benchmark your own setup and change single settings from there to see what helps. The **standard** screen tests (1080p, 1440p, Ultrawide 1440p (21:9), Super ultrawide 1440p (32:9), Triples 1080p and Triples 1440p) use the same window size, number of screens and view angle on every PC, which is the fair way to compare PCs; each has its own leaderboard. Pick the one that matches your setup (it has to fit on your screens). **My own screens** uses your own setup and view angle and is listed separately. **VR headset** runs in your headset with your own VR resolution: launch the replay in VR (OpenXR) when asked. It uses iRacing's VR settings file, which only exists once iRacing has run in VR, and is listed under VR. In VR the fps comes from iRacing's own counter when the frame-time tool can only see the desktop mirror window. Either way your own display settings are put back afterwards. The main page shows the settings that change fps the most; **Advanced** has all the others. You can change any of them: changed options are highlighted, and the run is listed as Custom. After a run, each changed setting shows its estimated fps gain or loss.
-3. Click **Run benchmark**. A small overlay stays on top of iRacing with what to do next, the test's progress and live fps, CPU, GPU, memory and temperatures (CPU temperature needs PawnIO, the free signed driver that FanControl and LibreHardwareMonitor install from https://pawnio.eu, or HWiNFO with Shared Memory Support on). The app opens iRacing for you if it isn't running and presses **Launch** on the scene's replay in the iRacing app for you (if it can't find the button, the overlay tells you which replay to launch). Each scene has its own leaderboard. The program takes over from there: a 30 s warm-up, then 3 measured passes of 45 s. That's about 5 minutes including loading.
-4. When it's done, click **Submit to leaderboard** if you want to share the result. **History** lists all your runs.
-5. Optional: type an fps goal and click **Recommend settings** for the changes that should reach it. **Change my iRacing settings** applies them to your own iRacing after showing every change (before → after). It only touches graphics detail (never your screens, resolution, view angle, wheel or mirrors), backs the file up first, and **Undo** takes back only the settings it changed (any you've changed again since stay yours). If you change a setting in iRacing after the recommendation, nothing is written: it asks you to find settings again. *My settings* follows your iRacing file while the app is open (edits you made in the app are kept), and never reads it while a test is using it. Every save is all-or-nothing, and only one thing writes your settings at a time.
+From the [latest release](../../releases/latest):
 
-Your own iRacing settings (`rendererDX11Monitor.ini`, and `app.ini`, which holds your view angle) are copied to `%LOCALAPPDATA%\irbench\backups` before each run and put back afterwards, including when you press Stop, and the app checks they match the backup byte for byte. If the program ever closes mid-run, they're restored the next time it starts. The first time it runs it also keeps `ORIGINAL_` copies there that are never overwritten.
+- **First time:** `iRacingBenchmark.zip`, the app plus both benchmark replays (about 270 MB).
+- **Updating:** `iRacingBenchmark-app-only.zip`. The app already copied the replays into `Documents\iRacing\replay` the first time, so it doesn't need them again.
 
-The app finds your iRacing folder wherever Windows keeps Documents, including when OneDrive has moved it (for example `C:\Users\you\OneDrive\Documents\iRacing`). If it still can't find it, it asks you to pick the folder once and remembers it.
+Unzip it anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`, and start `iRacingBenchmark.exe`. Click **Yes** when Windows asks for administrator rights; they are needed to measure frame times.
 
-## What it measures and sends
-- Average fps, 1% and 0.1% lows, and CPU and GPU time per frame (via PresentMon), for each pass. The score is the middle of the 3 passes.
-- During the run: CPU clocks and load, iRacing's main-thread load, GPU clock, power, load, temperature and video memory.
-- PC: CPU, GPU and driver, RAM, motherboard and BIOS, Windows version, power plan, Game Mode, hardware GPU scheduling, Memory Integrity, resolution and number of screens, iRacing version.
-- The names of apps using CPU during the run (for example SimHub or Discord) and their share of the CPU.
-- Every graphics option used, and the nickname you type.
+## How to use it
 
-It never sends your Windows user name, PC name, file paths or serial numbers. Results are also saved on your PC in `%LOCALAPPDATA%\irbench\results`.
+**Before you start:** in the iRacing app, set the display mode (top right) to **Monitor** for every screen test, or **OpenXR** for VR. In any other mode iRacing ignores the screen settings the test sets.
 
-## Settings sweep
-The **Sweep** page finds out what each graphics setting costs on your own PC, in any display mode (VR, a standard screen test such as 1080p, 1440p, ultrawide or triples, or your own screens), so you can pick settings for an fps goal from measurements instead of guesses. It runs the benchmark replay over and over, changing one setting (or a small group) each time, and presses **Launch** on the replay in the iRacing app for you, so you can leave it running.
+1. **Sign in with Discord** on Home. You need it to submit to the leaderboard, and it ties your runs from every PC to you.
+2. **Pick a screen test.** The tiles show the shape of each one.
+   - **Standard tests** (1080p, 1440p, Ultrawide 1440p, Super ultrawide 1440p, Triples 1080p, Triples 1440p) use the same window size, number of screens and view angle on every PC. This is the fair way to compare PCs, and each has its own leaderboard. The headline tests are **Triples 1440p**, **Ultrawide 1440p** and **Super ultrawide 1440p**. Pick one that fits on your screens.
+   - **My own screens** uses your setup and view angle as they are. It is listed separately on the leaderboard.
+   - **VR headset** runs in your headset at your own VR resolution.
+3. **Pick a preset:** Low, Medium (the tuned race setup), High, Highest, or **My settings**, which starts from your own iRacing graphics settings as they are now. You can change any single setting on top; changed settings are highlighted and the run is listed as Custom.
+4. **Click Run benchmark.** The app opens iRacing if needed and presses **Launch** on the replay for you. Then hands off: a 30 s warm-up and 3 measured passes of 45 s, about 5 minutes with loading. A small overlay on top of iRacing shows progress and live fps, CPU, GPU, memory and temperatures. **Stop test** (or Ctrl+Shift+Q) stops it at any time and puts your settings back.
+5. **Read your result.** The Results page shows your score next to the league's, fps over the pass with CPU and GPU load, and switchers to flip between your runs on each preset and screen.
+6. **Submit to leaderboard** if you want to share it. **History** lists every run you've done.
 
-- Pick which settings in the dropdown. **Common settings** (`calibration`, about 1.5 hours) measures the 16 settings that cost the most: cars drawn, mirrors, shadows, detail levels, shaders, SSAO, reflections, anti-aliasing, particles and foliage. **Remaining settings** (`remaining`, about 1–2 hours) measures every other setting, clearing the ones that cost nothing in groups; run it after a common sweep and its results are combined with that sweep's, as long as your settings haven't changed in between. **Full sweep** (`full`, about 3 hours) does both in one go. The Sweep page lists which settings each one tests, with their options. If iRacing's frame rate collapses during a test (below 25 fps, and below half its usual rate, for a second or more, as when the headset goes to sleep), that test isn't counted and the sweep asks before running it again (VR only). Pick the **Display mode** too: every test runs in it, from your own settings for it (the VR file in VR, else the monitor file), and results are kept per mode; a monitor sweep runs with the frame rate uncapped. While a sweep runs, the always-on-top overlay (the Home page's overlay switch) shows which test of how many, time left, the test now and the next one, with live PC stats.
-- It starts with two runs of your own settings to measure the noise, repeats your settings every 10 tests to catch drift, and measures a middle level only where the cost jumps. **Stop** puts your settings back; **Resume** carries on from the test that was running.
-- The headset caps fps at its refresh rate, so cost is measured as CPU and GPU work per frame (milliseconds). Your goal counts as reached when the slower of the two × 1.08 fits in 1000 / goal ms.
-- Every test runs with dynamic detail (LOD fps target), the frame-rate limit and V-Sync off, so nothing hides a setting's cost. Recommendations never change those three, and no VR-only setting (resolution scale, foveation) is ever changed.
-- Before you start: headset at 120 Hz, Synchronous Spacewarp off, headset sleep off, iRacing's display mode set to VR (OpenXR), and the iRacing app open and signed in.
-- Results: `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json` (costs per setting and level, your baseline, what else was running) and `state.json` (progress, for Resume). Each test's result and analysis bundle are saved in `results` as usual. **Find settings for my goal** uses the profile, and Apply writes only the graphics settings of that sweep's display mode's file (`rendererDX11OpenXR.ini` in VR, else `rendererDX11Monitor.ini`), with Undo.
+![Results](docs/screenshots/results.png)
 
-## Command line (for testing)
-`python -m irbench --preset low|medium|high|highest [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--nick NAME] [--no-autolaunch]`
+## Find settings for your fps goal
 
-Sweep: `python -m irbench --sweep calibration|remaining|full [--screen vr|mine|1080p|1440p|...] [--goal 90] [--scene ID] [--no-autolaunch]`, or `python -m irbench --resume SWEEP_ID`. Every run, sweep or not, presses Launch on the replay in the iRacing app for you; `--no-autolaunch` leaves it to you.
+This is the main reason the app exists. There are two ways, quick and thorough.
 
-## Building
-`bash build.sh` (PyInstaller, one folder: the exe plus `_internal`, asks for administrator rights; see the script for the exact options). It puts the app, README and replays in `package/iRacingBenchmark/` and zips it. Publish the zip as a GitHub release: `gh release create vX.Y.Z package/iRacingBenchmark.zip`.
+**Quick: Recommend settings.** On Settings, type your fps goal, choose whether it's for the average or the 1% lows, and click **Recommend settings**. You get a list of changes from your own settings with the fps each should give. Untick any you want to keep, then **Test these settings** runs the benchmark with them, and the list is corrected from what was measured (up to 3 rounds). Costs marked **rough** are estimates that haven't been measured yet, so trust them less. When you're happy, **Change my iRacing settings** shows every change (before and after), backs your file up and applies it. **Undo** takes back only the settings it changed.
 
-## Adding a scene (leaderboard owner)
-Launch the replay in iRacing, pick the camera car and pause at the start point, then run
-`python -m irbench.addscene --map <track map picture>`. It reads everything it can from the replay, copies the replay under its benchmark name, draws the scene's icon, and gives you the row to paste into the **Scenes** tab of the leaderboard Sheet after you've uploaded the replay and icon to the shared Drive folder. Set `active` to `no` in that tab to hide a scene.
+![Settings](docs/screenshots/settings.png)
 
-## Analysis bundle (for finding PC problems)
-Every run also saves a zip next to its result in `%LOCALAPPDATA%\irbench\results` (button: **Results and analysis files**). It holds every raw log (each frame's timing, iRacing's own telemetry, per-core CPU, GPU clocks/power/temperature, every process's CPU and memory), a fuller PC description (services, startup apps, USB devices, monitors, disks and more), both settings files, and `ANALYSIS_GUIDE.md`. That guide explains every file and what to look for, and ends with a prompt to paste. Give the zip to an AI assistant and it can work out what's limiting your fps. The zip stays on your PC; only `result.json`'s summary goes to the leaderboard.
+**Thorough: Settings sweep.** The **Sweep** page measures what each graphics setting costs on *your* PC, in your display mode (a standard screen test, your own screens, or VR). It runs the replay over and over, changing one setting at a time, and launches each run for you, so you can leave it running.
 
-## Working on the code
-- Python 3.12+ on Windows: `pip install -r requirements-dev.txt` (customtkinter, pillow, pyinstaller, comtypes, pytest), then `python -m irbench` opens the window from source.
-- Tests: `python -m pytest` from the repository folder (no iRacing needed).
-- The benchmark replays aren't in this repository (they're 200-300 MB each). Put the `.rpy` files in `replays/` from the shared Drive folder or a release package before running `build.sh`.
-- `leaderboard/` is the Google Apps Script web app (Code.gs, Index.html). See `leaderboard/SETUP.md`. Deploying needs access to the leaderboard's Apps Script project.
-- Third-party parts: PresentMon (MIT, Intel/GameTechDev), PawnIO.Modules (LGPL, see `irbench/assets/PawnIO.Modules-COPYING.txt`), the Daytona track map from Wikimedia Commons (public domain).
+- **Common settings** (about 1.5 hours) measures the 16 settings that cost the most: cars drawn, mirrors, shadows, detail levels, shaders, SSAO, reflections, anti-aliasing, particles and foliage.
+- **Remaining settings** (about 1 to 2 hours) measures the rest, clearing those that cost nothing in groups. Run it after a common sweep; the results are combined as long as your settings haven't changed in between.
+- **Full sweep** (about 3 hours) does both.
+- It measures your own settings twice first to see the noise, repeats them every 10 tests to catch drift, and runs with dynamic detail, the frame-rate limit and V-Sync off so nothing hides a setting's cost. **Stop** puts your settings back; **Resume** carries on.
+- For VR: headset at 120 Hz, Synchronous Spacewarp off, headset sleep off. In VR, cost is measured as CPU and GPU milliseconds per frame, because the headset caps fps.
+- **Find settings for my goal** then picks settings from your own measured costs, and Apply writes only the graphics settings of that display mode's file, with Undo.
+
+Results are in `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json`.
+
+## Use your own AI to analyze a run
+
+Every run saves an **analysis bundle**: a zip with every raw log the test recorded and a guide that tells an AI how to read them. You can give it to Claude, ChatGPT, Gemini or any assistant that accepts file uploads, and it can tell you what's limiting your fps and what to try.
+
+1. On Results, click **Results and analysis files**. The folder (`%LOCALAPPDATA%\irbench\results`) opens with a zip for each run.
+2. Start a new chat with your AI and attach the zip.
+3. Paste this prompt:
+
+   > Attached is an iRacing benchmark analysis bundle. Read ANALYSIS_GUIDE.md first. Then tell me: is my PC CPU or GPU bound in this test; what is limiting fps, with the numbers that show it; any problems (throttling, video memory, stutter and where on track, driver latency, background apps, Windows settings); and a ranked list of changes to try, each with the fps you'd expect and how to undo it.
+
+4. Ask follow-up questions, for example "why are my 1% lows so far below my average?" or "which background app costs the most?". Test anything it suggests with another benchmark run, so you know it helped.
+
+What's in the zip:
+
+| File | What it is |
+|---|---|
+| `ANALYSIS_GUIDE.md` | How the test works, what every file and column means, and what to look for, with lessons from tuning a reference PC |
+| `result.json` | Score, each pass, settings, hardware, display, Windows settings, top background apps |
+| `system_deep.json` | Services, startup apps, Game DVR, Defender, USB devices, audio, network, monitors, disks, page file |
+| `passN.csv` | Every frame's timing, with CPU and GPU time (PresentMon) |
+| `passN_sim.csv` | iRacing's own telemetry: track position, fps, main-thread load |
+| `passN_perf.csv`, `passN_gpu.csv` | Per-core CPU load and clocks, driver overhead; GPU clock, power, load, temperature, video memory |
+| `passN_processes.csv` | Every process's CPU and memory during the pass |
+| `ini_benchmark.ini`, `ini_user_original.ini` | The settings used for the run, and your own |
+
+If your AI can't open zip files, unzip it and attach `ANALYSIS_GUIDE.md`, `result.json` and `pass1.csv` to `pass3.csv` instead. The zip stays on your PC: it holds your PC's details, so only share it with an assistant you trust. Only the summary goes to the leaderboard, and only when you submit.
+
+## Your settings are safe
+
+- Before every run your `rendererDX11Monitor.ini` and `app.ini` (which holds your view angle) are copied to `%LOCALAPPDATA%\irbench\backups`. They're put back afterwards, including when you press Stop, and checked byte for byte against the backup.
+- If the app ever closes mid-run, they're put back the next time it starts. The first run also keeps `ORIGINAL_` copies there that are never overwritten.
+- The app finds your iRacing folder wherever Windows keeps Documents, including OneDrive. If it can't, it asks once and remembers.
+
+## What it sends when you submit
+
+- Average fps, 1% and 0.1% lows, CPU and GPU time per frame for each pass. The score is the middle of the 3 passes.
+- CPU and GPU clocks, load, temperature and video memory during the run.
+- Your PC's parts: CPU, GPU and driver, RAM, motherboard and BIOS, Windows version and settings that affect fps, screens, iRacing version.
+- The names of apps using CPU during the run (for example SimHub or Discord) and their share.
+- Every graphics option used, your Discord name and picture, and your PC's name.
+
+It never sends your Windows user name, file paths or serial numbers.
+
+## For developers
+
+**Command line:** `python -m irbench --preset low|medium|high|highest|mine [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--no-autolaunch]`
+
+**Sweeps:** `python -m irbench --sweep calibration|remaining|full [--screen ...] [--goal 90] [--scene ID] [--no-autolaunch]`, or `python -m irbench --resume SWEEP_ID`.
+
+**Working on the code:** Python 3.12+ on Windows. `pip install -r requirements-dev.txt`, then `python -m irbench` opens the window from source, and `python -m pytest` runs the tests (no iRacing needed). The replays aren't in the repository (200 to 300 MB each, over GitHub's file limit); put the `.rpy` files in `replays/` from a release before building.
+
+**Building:** `bash build.sh` (PyInstaller, one folder with the exe and `_internal`). Each release has two zips: `iRacingBenchmark.zip` with the replays and `iRacingBenchmark-app-only.zip` without.
+
+**Adding a scene (leaderboard owner):** launch the replay in iRacing, pick the camera car and pause at the start, then run `python -m irbench.addscene --map <track map picture>`. It gives you the row to paste into the **Scenes** tab of the leaderboard Sheet.
+
+**Leaderboard:** `leaderboard/` is the Google Apps Script web app; see `leaderboard/SETUP.md`.
+
+**Third-party parts:** PresentMon (MIT, Intel/GameTechDev), PawnIO.Modules (LGPL, see `irbench/assets/PawnIO.Modules-COPYING.txt`), the Daytona track map from Wikimedia Commons (public domain).
