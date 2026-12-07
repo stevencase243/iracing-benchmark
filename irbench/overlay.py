@@ -190,7 +190,8 @@ class Overlay(ctk.CTkToplevel):
             el = min(time.monotonic() - self.stage_t, self.durations[self.stage])
             self.bar.set(0.2 + 0.75 * (done + el) / total)
             left = int(self.durations[self.stage] - el)
-            name = "Warm-up" if self.stage == "warmup" else f"Pass {self.stage[4:]} of {self.passes}"
+            name = ("Warm-up" if self.stage == "warmup" else
+                    f"Pass {self.stage[4:]} of {max(int(self.stage[4:]), self.passes)}")
             self.sub.configure(text=f"{name}: {left} s left")
         s = self.stats.read()
         fps = s["fps"] if self.fps_live else None
@@ -231,3 +232,87 @@ def _deg(v):
 
 def _hot(v, warn, hot):
     return TEXT if v is None else (HOT if v >= hot else WARN if v >= warn else TEXT)
+
+
+class SweepOverlay(Overlay):
+    """The run overlay for a settings sweep: which test of how many, time left, the test now and the next one,
+    above the same per-test progress and live PC stats. It stays up from test to test until the sweep ends."""
+    W, H = 420, 390
+
+    def __init__(self, master, logo_path, stop):
+        self._stop_sweep = stop
+        self.deadline = None
+        super().__init__(master, logo_path, warmup=15, seconds=40, passes=1)
+
+    def build(self, logo_path):
+        super().build(logo_path)
+        self.stop_btn.configure(text="Stop sweep", width=84)
+        panel = ctk.CTkFrame(self.step.master, fg_color=CARD, corner_radius=10)
+        panel.pack(fill="x", padx=14, pady=(2, 6), before=self.step)
+        self.head = ctk.CTkLabel(panel, text="Settings sweep", font=_f(12, "bold"), text_color=ACCENT, anchor="w")
+        self.head.pack(fill="x", padx=10, pady=(6, 0))
+        self.now = ctk.CTkLabel(panel, text="", font=_f(13, "bold"), text_color=TEXT, anchor="w", justify="left",
+                                wraplength=self.W - 50)
+        self.now.pack(fill="x", padx=10)
+        self.next = ctk.CTkLabel(panel, text="", font=_f(11), text_color=MUTED, anchor="w", justify="left",
+                                 wraplength=self.W - 50)
+        self.next.pack(fill="x", padx=10, pady=(0, 6))
+
+    def _stop(self):
+        self._stop_sweep()
+
+    def sweep_progress(self, number, total, seconds_left, now, nxt):
+        """A new test started: test `number` of about `total`, about `seconds_left` to go for the sweep."""
+        self.number, self.total = number, total
+        self.deadline = time.monotonic() + seconds_left
+        self.now.configure(text="Now: " + now)
+        self.next.configure(text="Next: " + nxt)
+        self._head()
+        self.bar.configure(progress_color=ACCENT)
+        self.show(f"Test {number}: starting iRacing...", "", 0.02)
+
+    def _head(self):
+        if self.deadline is None:
+            return
+        left = max(0, int(self.deadline - time.monotonic()))
+        h, m = divmod((left + 59) // 60, 60)
+        when = f"about {h} h {m:02d} min left" if h else f"about {m} min left"
+        self.head.configure(text=f"Settings sweep · test {self.number} of about {self.total} · {when}")
+
+    def tick(self):
+        if self.winfo_exists():
+            self._head()
+        super().tick()
+
+    def status(self, s):
+        msg = s.get("msg", "")
+        if s.get("asleep"):
+            self.fps_live, self.stage = False, None
+            self.bar.configure(progress_color=WARN)
+            self.show("Is the headset asleep?", "The frame rate collapsed in that test. Answer the question in the "
+                      "benchmark window: the sweep waits for you.", None)
+            return
+        if msg.startswith("Done:"):                 # one test of many: keep the overlay up
+            self.fps_live, self.stage = False, None
+            self.show("Test finished: " + msg[6:], "Next test starting...", 1.0)
+            return
+        if msg.startswith("Extra pass"):
+            self.show("Measuring again (the result was close to the noise)", "", None)
+            return
+        if msg.startswith("That test failed"):
+            self.bar.configure(progress_color=WARN)
+            self.show("That test failed; it'll be tried once more later.", msg[len("That test failed: "):], None)
+            return
+        super().status(s)
+
+    def finish(self, text, ok=True):
+        """The sweep ended: say how, and close after a while."""
+        self.fps_live, self.stage, self.deadline = False, None, None
+        self.stop_btn.pack_forget()
+        self.head.configure(text="Settings sweep")
+        self.next.configure(text="")
+        self.now.configure(text="")
+        if not ok:
+            self.bar.configure(progress_color=HOT)
+        self.show(text, "Your own iRacing settings are back.", 1.0 if ok else None)
+        self.after(20000, self.destroy)

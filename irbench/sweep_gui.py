@@ -73,6 +73,31 @@ def default_scene_title(scenes, newest_profile):
                 scenes[0]["title"] if scenes else "")
 
 
+def variant_text(v):
+    """A sweep test as the person reads it: 'Cars drawn: 64', or the settings a group test changes."""
+    if not v:
+        return "Nothing: this is the last test"
+    if v.get("kind") == "baseline":
+        return "Your own settings (baseline)"
+    ch = v.get("changes") or {}
+    if len(ch) == 1:
+        (key, level), = ch.items()
+        return f"{options.info(key)[0]}: {level_label(key, level)}"
+    return f"{len(ch)} settings at once: " + ", ".join(options.info(k)[0] for k in ch)
+
+
+def upcoming(state):
+    """The test the planner will run after the current one (state: Planner.to_state() taken after it handed
+    out the current test), following its rules: a baseline every 10 tests, and a final one at the end."""
+    from .sweep_plan import BASELINE_EVERY
+    queue = state.get("queue") or []
+    if state.get("since_baseline", 0) >= BASELINE_EVERY and not (queue and queue[0]["kind"] == "baseline"):
+        return {"kind": "baseline", "changes": {}}
+    if queue:
+        return queue[0]
+    return None if state.get("final_done") else {"kind": "baseline", "changes": {}}
+
+
 def options_text(key):
     """The levels a setting can take, as the person sees them."""
     from . import sweep_levels as sl
@@ -390,6 +415,7 @@ class SweepPage:
         self.stop_btn.configure(state="normal")
         self.resume_btn.pack_forget()
         self.durations, self.t_variant, self.sweep = [], None, sw
+        self.open_overlay()
 
         def work():
             try:
@@ -427,6 +453,25 @@ class SweepPage:
             self.stop_flag.set()
             self.progress.configure(text="Stopping: putting your settings back...")
 
+    def open_overlay(self):
+        """The always-on-top sweep overlay, when the Home page's overlay switch is on."""
+        from .gui import ASSETS
+        from .overlay import SweepOverlay
+        self.close_overlay()
+        if getattr(self.app, "overlay_var", None) is not None and not self.app.overlay_var.get():
+            return
+        self.overlay = SweepOverlay(self.app, ASSETS / "logo_badge.png", stop=self.stop)
+
+    def close_overlay(self):
+        ov = getattr(self, "overlay", None)
+        if ov is not None and ov.winfo_exists():
+            ov.destroy()
+        self.overlay = None
+
+    def _overlay(self):
+        ov = getattr(self, "overlay", None)
+        return ov if ov is not None and ov.winfo_exists() else None
+
     def ask_headset(self, msg):
         """Called on the sweep's thread when a test's frames collapsed: ask on the window's thread and wait."""
         reply = {"done": threading.Event(), "yes": False}
@@ -455,6 +500,8 @@ class SweepPage:
                 if "ask" in s:
                     self._answer_headset(s["ask"], s["reply"])
                     continue
+                if self._overlay() and "variant" not in s and "profile" not in s and "end" not in s:
+                    self.overlay.status(s)
                 if "variant" in s:
                     now = time.time()
                     if self.t_variant:
@@ -463,8 +510,11 @@ class SweepPage:
                     pl = self.sweep.planner
                     left = eta_seconds(pl.to_state(), self.durations)
                     total = pl.order + len(pl.queue) + 1
-                    self.progress.configure(text=f"{s['variant']['label']}\nTest {pl.order + 1} of about {total}, "
+                    self.progress.configure(text=f"{variant_text(s['variant'])}\nTest {pl.order + 1} of about {total}, "
                                                  f"about {math.ceil(left / 60)} min left")
+                    if self._overlay():
+                        self.overlay.sweep_progress(pl.order + 1, total, left, variant_text(s["variant"]),
+                                                    variant_text(upcoming(pl.to_state())))
                 elif "msg" in s and not s.get("done"):
                     self.app.set_status(s["msg"])
                 if "profile" in s or "end" in s:
@@ -472,6 +522,9 @@ class SweepPage:
                     self.start_btn.configure(state="normal")
                     self.stop_btn.configure(state="disabled")
                     self.progress.configure(text=s.get("end", "Sweep finished."))
+                    if self._overlay():
+                        self.overlay.finish("Sweep finished. The results are in the benchmark window." if "profile"
+                                            in s else s["end"], ok="profile" in s)
                     self.chosen = None          # show the sweep that just finished
                     self.refresh()
         except queue.Empty:

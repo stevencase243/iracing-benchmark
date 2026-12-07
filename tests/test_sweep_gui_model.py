@@ -75,3 +75,21 @@ def test_scene_menu_defaults_to_the_newest_sweeps_replay():
     assert sweep_gui.default_scene_title(scenes, None) == "Dry"                 # no sweep yet: the usual one
     assert sweep_gui.default_scene_title(scenes, {"scene": "gone-v1"}) == "Dry"
     assert sweep_gui.default_scene_title([], None) == ""
+
+
+def test_variant_text_is_readable():
+    assert sweep_gui.variant_text({"kind": "baseline", "changes": {}}) == "Your own settings (baseline)"
+    assert sweep_gui.variant_text({"kind": "single", "changes": {"MaxCarsToDraw": "64"}}) == "Cars drawn: 64"
+    assert sweep_gui.variant_text({"kind": "single", "changes": {"SSAO": "1"}}) == "Ambient occlusion: On"
+    group = {"kind": "group", "changes": {"HeatHaze": "1", "DepthOfField": "1", "Distortion": "1"}}
+    assert sweep_gui.variant_text(group) == "3 settings at once: Heat haze, Depth of field, Distortion"
+    assert sweep_gui.variant_text(None) == "Nothing: this is the last test"
+
+
+def test_upcoming_is_what_the_planner_runs_next():
+    a, b = {"kind": "single", "changes": {"SSAO": "1"}}, {"kind": "single", "changes": {"SSAO": "0"}}
+    assert sweep_gui.upcoming({"queue": [a, b], "since_baseline": 3, "final_done": False}) == a
+    # ten tests since the last baseline: the planner slots one in first
+    assert sweep_gui.upcoming({"queue": [a], "since_baseline": 10, "final_done": False})["kind"] == "baseline"
+    assert sweep_gui.upcoming({"queue": [], "since_baseline": 2, "final_done": False})["kind"] == "baseline"
+    assert sweep_gui.upcoming({"queue": [], "since_baseline": 0, "final_done": True}) is None
