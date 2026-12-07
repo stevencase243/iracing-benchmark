@@ -30,8 +30,20 @@ The app finds your iRacing folder wherever Windows keeps Documents, including wh
 
 It never sends your Windows user name, PC name, file paths or serial numbers. Results are also saved on your PC in `%LOCALAPPDATA%\irbench\results`.
 
+## VR settings sweep
+The **Sweep** page finds out what each graphics setting costs on your own PC in VR, so you can pick settings for an fps goal from measurements instead of guesses. It runs the benchmark replay over and over, changing one setting (or a small group) each time, and presses **Launch** on the replay in the iRacing app for you, so you can leave it running.
+
+- **Calibration** (about an hour) measures the 16 settings that cost the most: cars drawn, mirrors, shadows, detail levels, shaders, SSAO, reflections, anti-aliasing, particles and foliage. **Full sweep** adds every other setting and takes several hours; settings that cost nothing are cleared in groups.
+- It starts with two runs of your own settings to measure the noise, repeats your settings every 10 tests to catch drift, and measures a middle level only where the cost jumps. **Stop** puts your settings back; **Resume** carries on from the test that was running.
+- The headset caps fps at its refresh rate, so cost is measured as CPU and GPU work per frame (milliseconds). Your goal counts as reached when the slower of the two × 1.08 fits in 1000 / goal ms.
+- Every test runs with dynamic detail (LOD fps target), the frame-rate limit and V-Sync off, so nothing hides a setting's cost. Recommendations never change those three, and no VR-only setting (resolution scale, foveation) is ever changed.
+- Before you start: headset at 120 Hz, Synchronous Spacewarp off, headset sleep off, iRacing's display mode set to VR (OpenXR), and the iRacing app open and signed in.
+- Results: `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json` (costs per setting and level, your baseline, what else was running) and `state.json` (progress, for Resume). Each test's result and analysis bundle are saved in `results` as usual. **Find settings for my goal** uses the profile, and Apply writes only `rendererDX11OpenXR.ini`'s graphics settings (with Undo).
+
 ## Command line (for testing)
-`python -m irbench --preset low|medium|high|highest [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--nick NAME]`
+`python -m irbench --preset low|medium|high|highest [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--set Key=Value ...] [--passes 3] [--seconds 45] [--warmup 30] [--nick NAME] [--autolaunch]`
+
+Sweep: `python -m irbench --sweep calibration|full [--goal 90] [--scene ID] [--no-autolaunch]`, or `python -m irbench --resume SWEEP_ID`. `--autolaunch` presses Launch on the replay in the iRacing app for you (on by default for sweeps).
 
 ## Building
 `bash build.sh` (PyInstaller, one folder: the exe plus `_internal`, asks for administrator rights; see the script for the exact options). It puts the app, README and replays in `package/iRacingBenchmark/` and zips it. Publish the zip as a GitHub release: `gh release create vX.Y.Z package/iRacingBenchmark.zip`.
