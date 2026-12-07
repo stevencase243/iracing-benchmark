@@ -118,6 +118,97 @@ class Estimator:
         return self.fps(settings) - self.fps(s)
 
 
+class MeasuredEstimator:
+    """Built from a sweep's profile.json: what each setting costs on this PC, measured in VR. work_ms(settings)
+    adds the measured cost of every setting that differs from the sweep's baseline; a setting or level the
+    sweep didn't measure falls back to the reference table's figure (measured(key) is False for it)."""
+    budget = True       # recommend() treats the goal as a frame-time budget with headroom
+
+    def __init__(self, profile, scene=None):
+        self.profile = profile
+        self.scene = scene or {"id": profile.get("scene")}
+        b = profile["baseline"]
+        self.base = {k: str(v) for k, v in b["settings"].items()}
+        self.work0 = b["work_ms"]
+        self.p99_0 = b.get("work_p99_ms") or self.work0
+        self.refresh_hz = profile.get("refresh_hz", 120)
+        self.costs = profile.get("costs", {})
+        self.fps0 = 1000 / self.work0
+        # 1% low as a share of the average: the mean frame work over the worst 1% frames' work
+        self.low_ratio = min(1.0, self.work0 / self.p99_0)
+
+    def measured(self, key):
+        return key in self.costs
+
+    def _table(self, key, value, field):
+        """Reference-table cost of one key moving from the baseline value to `value` (ms, unscaled)."""
+        c0, g0, _ = _cost(self.base, self.scene)
+        c1, g1, _ = _cost(dict(self.base, **{key: value}), self.scene)
+        return max(c1 - c0, g1 - g0)
+
+    def _key_cost(self, key, value, field):
+        e = self.costs.get(key)
+        if e:
+            if value in e and e[value].get(field) is not None:
+                return e[value][field]
+            pts = []
+            for lvl, x in e.items():
+                try:
+                    if x.get(field) is not None:
+                        pts.append((float(lvl), x[field]))
+                except ValueError:
+                    pass
+            try:
+                v = float(value)
+            except ValueError:
+                v = None
+            if v is not None and len(pts) >= 2:         # a slider level between measured points
+                pts.sort()
+                lo = max([p for p in pts if p[0] <= v], default=pts[0])
+                hi = min([p for p in pts if p[0] >= v and p[0] > lo[0]], default=None)
+                if hi is None:          # beyond the measured range: carry on the last segment
+                    lo, hi = pts[-2], pts[-1]
+                return lo[1] + (v - lo[0]) * (hi[1] - lo[1]) / (hi[0] - lo[0])
+        return self._table(key, value, field)
+
+    def work_ms(self, settings, p99=False):
+        field = "d_work_p99_ms" if p99 else "d_work_ms"
+        w = self.p99_0 if p99 else self.work0
+        for k, v in settings.items():
+            v = str(v)
+            if k in self.base and v != self.base[k]:
+                w += self._key_cost(k, v, field)
+        return max(w, 0.5)
+
+    def fps(self, settings):
+        return 1000 / self.work_ms(settings)
+
+    def shown_fps(self, settings):
+        return min(self.fps(settings), self.refresh_hz)
+
+    def delta(self, settings, key):
+        if key not in self.base or str(settings.get(key)) == self.base[key]:
+            return 0.0
+        s = dict(settings)
+        s[key] = self.base[key]
+        return self.fps(settings) - self.fps(s)
+
+
+def latest_profile(scene_id=None):
+    """The newest sweep profile, for this scene when one is given (None if there isn't one)."""
+    from . import sweep          # sweep imports this module (through sweep_levels)
+    if not sweep.SWEEPS.exists():
+        return None
+    for f in sorted(sweep.SWEEPS.glob("*/profile.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            p = json.loads(f.read_text())
+        except (ValueError, OSError):
+            continue
+        if scene_id is None or p.get("scene") == scene_id:
+            return p
+    return None
+
+
 def latest(scene_id=None, test_mode=None, standard=None):
     """The newest saved result, preferring the same scene and screen test."""
     best, fallback = None, None
@@ -206,8 +297,10 @@ def recommend(est, start, goal, keep=()):
     keeps the goal. Settings in `keep` are left as they are. Returns (changes {key: (before, after)}, estimated fps before, estimated fps after)."""
     s = {k: str(v) for k, v in start.items()}
     f0 = f = est.fps(s)
+    # a measured VR profile treats the goal as a frame-time budget with headroom: work x 1.08 <= 1000 / goal
+    lift = HEADROOM if getattr(est, "budget", False) or f0 >= goal * HEADROOM else 1
     for _ in range(80):
-        if f < goal * (HEADROOM if f0 >= goal * HEADROOM else 1):
+        if f < goal * lift:
             best = None
             for k, v, w in _moves(s, True, set(_unseen(est.scene)) | set(keep)):
                 t = dict(s, **{k: v})
