@@ -122,8 +122,10 @@ function doPost(e) {
   delete r.timeline;
   const account = r.account || {};
   delete r.account;
-  const who = account.token ? accountFor_(String(account.token)) : null;
-  if (account.token && !who) return json_({ok: false, error: 'sign in again'});
+  // every submission needs a Discord sign-in
+  if (!account.token) return json_({ok: false, error: 'sign in with Discord to submit', signin: true});
+  const who = accountFor_(String(account.token));
+  if (!who) return json_({ok: false, error: 'sign in again', signin: true});
   const pcName = String(account.pc_name || r.pc_name || '').slice(0, 40);
   r.pc_name = pcName;
   if (who) r.discord_name = who.name;
