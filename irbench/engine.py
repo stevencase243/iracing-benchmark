@@ -22,7 +22,7 @@ from pathlib import Path
 from . import bundle, frames, irsdk, presets, scenes, sysinfo, sysmon
 from .inifile import Ini, default_path
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -183,6 +183,30 @@ def keep_originals(ini_path):
             shutil.copy2(f, dst)
 
 
+VR_INI = "rendererDX11OpenXR.ini"
+
+
+def vr_ini_path():
+    """iRacing's VR settings file (it only exists once iRacing has been run in VR)."""
+    from .inifile import iracing_folder
+    return iracing_folder() / VR_INI
+
+
+def vr_runtime():
+    """Name of the active OpenXR runtime (SteamVR, Oculus, Virtual Desktop, Pimax...), or ''."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Khronos\OpenXR\1") as k:
+            path = winreg.QueryValueEx(k, "ActiveRuntime")[0]
+        try:
+            name = json.loads(Path(path).read_text(encoding="utf-8")).get("runtime", {}).get("name", "")
+        except (OSError, ValueError):
+            name = ""
+        return name or Path(path).stem
+    except OSError:
+        return ""
+
+
 def screen_setup(ini_path=None):
     """The standard test that matches the user's own screens (size and screen count), or None."""
     try:
@@ -217,12 +241,13 @@ class Run:
         # "mine" or one of STANDARDS (plain "standard" = the 1080p standard)
         test_mode = "1080p" if test_mode == "standard" else test_mode
         self.standard = test_mode if test_mode in STANDARDS else None
-        self.test_mode = "standard" if self.standard else "mine"
+        self.vr = test_mode == "vr"
+        self.test_mode = "standard" if self.standard else "vr" if self.vr else "mine"
         self.scene_list = scene_list or scenes.load(refresh=False)
         self.scene = scene or self.scene_list[0]
         self.passes, self.seconds, self.warmup = passes, seconds, warmup
         self.nickname = nickname.strip()[:32]
-        self.ini_path = Path(ini_path or default_path())
+        self.ini_path = Path(ini_path or (vr_ini_path() if self.vr else default_path()))
         self.status = status
         self.stop_flag = threading.Event()
         self.work = Path(tempfile.mkdtemp(prefix="irbench_"))
@@ -243,6 +268,9 @@ class Run:
 
     # ---------- steps ----------
     def backup_and_apply(self):
+        if self.vr and not self.ini_path.exists():
+            raise BenchError("Couldn't find iRacing's VR settings. Run iRacing in VR once (pick OpenXR when it asks), "
+                             "close it, then try again.")
         if not self.ini_path.exists():
             raise BenchError(f"Couldn't find iRacing's graphics settings at {self.ini_path}. "
                              "Press Run benchmark again to pick your iRacing folder.")
@@ -250,7 +278,7 @@ class Run:
             raise BenchError(f"The {STANDARDS[self.standard][0]} test doesn't fit on your screens. "
                              "Pick a smaller standard or My own screens.")
         keep_originals(self.ini_path)
-        self.backup = BACKUPS / f"rendererDX11Monitor_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
+        self.backup = BACKUPS / f"{self.ini_path.stem}_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
         shutil.copy2(self.ini_path, self.backup)
         marker = {"ini": str(self.ini_path), "backup": str(self.backup), "pid": os.getpid()}
         self.app_ini, self.app_backup = self.ini_path.parent / "app.ini", None
@@ -265,13 +293,21 @@ class Run:
                         for k in ("VidMemToUseMB", "SysMemToUseMB", "NumMultiGPUs", "VRMode")}
         missing = ini.apply(self.settings)
         self.test_display = self.user_display
+        if self.vr:
+            xr = ini.section("OpenXR")
+            g = lambda k: xr.get(k, ("", ""))[0]
+            self.user_display = self.test_display = {
+                "vr": True, "runtime": vr_runtime(), "resolution_scale_pct": g("ResolutionScalePct"),
+                "vr_mode": self.user_hw.get("VRMode"), "foveated_outer_pct": g("FoveatedOuterPctRes"),
+                "foveated_inset_pct": g("FoveatedInsetWidthPct"), "eye_tracking": g("AllowEyeTracking"),
+                "label": "VR headset"}
         if self.standard:
             app = Ini(self.app_ini) if self.app_backup else None     # only standard tests change the view angle
             self.test_display = standard_display(ini, app, self.standard)
             if app is not None:
                 app.save()
         ini.save()
-        self.applied_ini = self.work / "rendererDX11Monitor_benchmark.ini"
+        self.applied_ini = self.work / f"{self.ini_path.stem}_benchmark.ini"
         shutil.copy2(self.ini_path, self.applied_ini)
         self.unknown_keys = missing
 
@@ -292,8 +328,13 @@ class Run:
                 self.say("Starting the iRacing app for you...")
         except OSError:
             pass
-        self.say(f"Open iRacing, go to Replays and click Launch on {name}. "
-                 "I'll take over once it has loaded.", waiting=True, scene=self.scene["title"])
+        if self.vr:
+            self.say(f"Open iRacing, go to Replays and click Launch on {name}, then pick VR (OpenXR) if it asks. "
+                     "Put your headset on; I'll take over once it has loaded.", waiting=True, scene=self.scene["title"],
+                     vr=True)
+        else:
+            self.say(f"Open iRacing, go to Replays and click Launch on {name}. "
+                     "I'll take over once it has loaded.", waiting=True, scene=self.scene["title"])
         t0 = time.time()
         loading = False
         while True:
@@ -399,7 +440,19 @@ class Run:
         sysinfo.write_process_table(before_full, sysinfo.process_snapshot(), self.seconds + 2,
                                     os.cpu_count() or 1, f"{stem}_processes.csv")
         res = frames.summarise(f"{stem}.csv")
-        if not res:
+        if self.vr:
+            # In VR the frames go to the headset; PresentMon may only see the desktop mirror window. Trust it
+            # only when it agrees with iRacing's own counter, else score from that counter.
+            ir = (sim or {}).get("FrameRate")
+            if not res or not ir or abs(res["avg_fps"] - ir) > 0.1 * ir:
+                pm_res, res = res, frames.from_sim(f"{stem}_sim.csv")
+                if not res:
+                    raise BenchError("Couldn't read the frame rate from iRacing during the VR test.")
+                if pm_res:
+                    res["presentmon_avg_fps"] = pm_res["avg_fps"]
+            else:
+                res["fps_source"] = "presentmon"
+        elif not res:
             raise BenchError("PresentMon recorded no frames. Try running this program as administrator.")
         res.update(pc=sysmon.summarise(stem), iracing_counters=sim,
                    background=sysinfo.background(before, after, self.seconds + 2, os.cpu_count() or 1))
@@ -433,7 +486,9 @@ class Run:
                 self.say(f"Pass {i}: {passes[-1]['avg_fps']:.1f} fps avg, {passes[-1]['low1_fps']:.1f} 1% low")
         finally:
             self.restore()
-        med = lambda k: round(statistics.median(p[k] for p in passes), 2)
+        def med(k):
+            vals = [p[k] for p in passes if p.get(k) is not None]
+            return round(statistics.median(vals), 2) if vals else None
         result = {
             "app_version": __version__,
             "replay": self.replay_id,
@@ -449,6 +504,7 @@ class Run:
             "test_mode": self.test_mode,
             "test_standard": self.standard,
             "test_display": self.test_display,
+            "fps_source": passes[0].get("fps_source", "presentmon"),
             "system": system,
             "iracing": {"version": system.get("iracing_version"), "cars_in_replay": self.cars},
             "run": {"passes": self.passes, "seconds": self.seconds, "warmup": self.warmup},

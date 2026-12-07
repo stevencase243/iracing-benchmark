@@ -529,11 +529,18 @@ class App(ctk.CTk):
     MODES = {f"Standard {v[0]}": k for k, v in engine.STANDARDS.items()}
     OWN_SHORT, OWN_LONG = engine.own_screens()
     MODES[f"My own screens ({OWN_SHORT})" if OWN_SHORT else "My own screens"] = "mine"
+    MODES["VR headset"] = "vr"
     DEFAULT_MODE = "Standard 1080p 16:9"
 
     def mode_changed(self, label):
         key = self.MODES[label]
-        if key == "mine":
+        if key == "vr":
+            rt = engine.vr_runtime()
+            note = ("In your headset, with your own VR resolution" + (f" ({rt})" if rt else "") + ". Launch the replay "
+                    "in VR when asked. Listed on the leaderboard under VR.")
+            if not engine.vr_ini_path().exists():
+                note = "Run iRacing in VR once first (pick OpenXR), so it has its VR settings file."
+        elif key == "mine":
             note = (f"Your own setup as it is: {self.OWN_LONG}. " if self.OWN_LONG else "Your own resolution, screens "
                     "and view angle. ") + "Listed on the leaderboard under Own screens."
         else:
@@ -542,7 +549,14 @@ class App(ctk.CTk):
                     "Your own screen settings are put back after.")
             if not engine.standard_fits(key):
                 note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
-        self.mode_note.configure(text=note, text_color=ACCENT if note.startswith("Doesn't") else MUTED)
+        self.mode_note.configure(text=note, text_color=ACCENT if note.startswith(("Doesn't", "Run iRacing")) else MUTED)
+        # the VR preset is made for the headset test, and the headset test starts from it
+        base = getattr(self, "base", {}).get("key")
+        if hasattr(self, "rows") and self.rows:
+            if key == "vr" and base != "vr":
+                self.load_preset("vr")
+            elif key != "vr" and base == "vr":
+                self.load_preset("medium")
         if hasattr(self, "est_total"):
             self.load_estimator()
 
@@ -632,6 +646,10 @@ class App(ctk.CTk):
         self.base = presets.load(key)
         self.preset_seg.set(self.base["name"])
         self.fill(self.base["settings"])
+        vr_label = next(l for l, k in self.MODES.items() if k == "vr")
+        if key == "vr" and self.mode_menu.get() != vr_label:
+            self.mode_menu.set(vr_label)
+            self.mode_changed(vr_label)
 
     def fill(self, settings):
         order = list(options.OPTIONS)
@@ -667,9 +685,9 @@ class App(ctk.CTk):
     def load_estimator(self):
         """Start the estimates from the newest run for this scene and screen test (or any run if there's none)."""
         mode = self.MODES[self.mode_menu.get()]
-        best, fallback = estimate.latest(self.scene["id"], "mine" if mode == "mine" else "standard",
-                                         None if mode == "mine" else mode)
-        r = best or fallback
+        best, fallback = estimate.latest(self.scene["id"], mode if mode in ("mine", "vr") else "standard",
+                                         None if mode in ("mine", "vr") else mode)
+        r = best or (None if mode == "vr" else fallback)     # monitor runs say little about a headset
         self.est, self.est_from = None, ""
         if r:
             sc = next((x for x in self.scenes if x["id"] == r.get("replay")), None) or r.get("scene")
@@ -773,8 +791,9 @@ class App(ctk.CTk):
         except OSError:
             pass
         short, self.OWN_LONG = engine.own_screens()
-        self.MODES = {k: v for k, v in type(self).MODES.items() if v != "mine"}
+        self.MODES = {k: v for k, v in type(self).MODES.items() if v not in ("mine", "vr")}
         self.MODES[f"My own screens ({short})" if short else "My own screens"] = "mine"
+        self.MODES["VR headset"] = "vr"
         self.mode_menu.configure(values=list(self.MODES))
         own = engine.screen_setup()
         mode = next((lbl for lbl, k in self.MODES.items() if k == own), None)             if own and engine.standard_fits(own) else None
@@ -980,11 +999,14 @@ def history():
 
 def run_screen_key(r):
     mode = r.get("test_mode", "mine")
-    return (r.get("test_standard") or "1080p") if mode == "standard" else "mine"
+    return (r.get("test_standard") or "1080p") if mode == "standard" else "vr" if mode == "vr" else "mine"
 
 
 def run_screen(r):
     key = run_screen_key(r)
+    if key == "vr":
+        rt = (r.get("test_display") or {}).get("runtime")
+        return "VR headset" + (f" ({rt})" if rt else "")
     if key == "mine":
         d = r.get("test_display") or r.get("display") or {}
         n = d.get("monitors", 1)

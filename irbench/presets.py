@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent / "presets"
-ORDER = ["low", "medium", "high", "highest"]
+ORDER = ["low", "medium", "high", "highest", "vr"]
 OLD = {"race": "medium"}        # earlier names
 
 
