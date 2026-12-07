@@ -1492,7 +1492,7 @@ class App(ctk.CTk):
         self.save_account()
         self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
                                   test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
-                                  scene_list=self.scenes,
+                                  scene_list=self.scenes, **getattr(self, "run_overrides", {}),
                                   base={"key": self.base["key"], "name": self.base["name"], "changed": self.n_changed()})
         if self.overlay_var.get():
             if self.overlay and self.overlay.winfo_exists():
@@ -1598,37 +1598,58 @@ class App(ctk.CTk):
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
             return
-        est, warn = self.reco_estimator()
+        profile = estimate.latest_profile(self.scene["id"])
+        src = reco_source(profile)
+        if profile:
+            est, warn = estimate.MeasuredEstimator(profile, self.scene), ""
+        else:
+            est, warn = self.reco_estimator()
         if est is None:
             messagebox.showinfo("Run a benchmark first", "Run the benchmark once, then the estimates can work out "
                                 "settings for your goal.")
             return
         from .inifile import Ini
         try:
-            mine = {k: v for k, (v, _c) in Ini(engine.default_path()).options().items()}
+            mine = {k: v for k, (v, _c) in Ini(src["ini_path"]).options().items()}
         except OSError as e:
             messagebox.showerror("iRacing settings", f"Couldn't read your iRacing settings: {e}")
             return
         target = "low" if self.goal_kind.get() == "1% low" else "avg"
         goal_avg = goal / est.low_ratio if target == "low" else goal
-        changes, f0, f1 = estimate.recommend(est, mine, goal_avg)
+        changes, f0, f1 = estimate.recommend(est, mine, goal_avg, keep=self.neutral_keep(src))
         RecoWindow(self, {"goal": goal, "target": target, "goal_avg": goal_avg, "est": est, "own": mine,
-                          "changes": changes, "f0": f0, "f1": f1, "warn": warn, "round": 0, "keep": set()})
+                          "changes": drop_neutral(changes), "f0": f0, "f1": f1, "warn": warn, "round": 0,
+                          "keep": set(), "src": src})
+
+    @staticmethod
+    def neutral_keep(src):
+        from .sweep_levels import NEUTRAL
+        return set(NEUTRAL)
 
     def test_reco(self, plan):
         """Run the benchmark on the user's own screens with their own settings plus the recommended changes.
         The recommendation window comes back with the measured result."""
         if self.run_obj:
             return False
-        lbl = next((l for l, k in self.MODES.items() if k == "mine"), None)
+        src = plan.get("src") or reco_source(None)
+        lbl = next((l for l, k in self.MODES.items() if k == src["test_mode"]), None)
         if lbl:
             self.mode_menu.set(lbl)
             self.mode_changed(lbl)
         self.load_preset(presets.MINE)
-        self.fill({**self.current(), **{k: str(b) for k, (a, b) in plan["testing"].items()}})
+        extra = {}
+        if src["measured"]:
+            # tested like the sweep measured: neutral settings, short passes, Launch pressed for us
+            from .sweep_levels import NEUTRAL
+            from . import launcher
+            extra = dict(NEUTRAL)
+            self.run_overrides = {"passes": src["passes"], "seconds": src["seconds"], "warmup": src["warmup"],
+                                  "launcher": launcher.press_launch}
+        self.fill({**self.current(), **extra, **{k: str(b) for k, (a, b) in plan["testing"].items()}})
         self.reco_plan = plan
         self.go("Home")
         self.start()
+        self.run_overrides = {}
         if not self.run_obj:
             self.reco_plan = None
             return False
@@ -1637,6 +1658,9 @@ class App(ctk.CTk):
     def reco_tested(self, result):
         """A recommendation test finished: measure it against the goal and work out a next step if it's short."""
         p, self.reco_plan = self.reco_plan, None
+        if (p.get("src") or {}).get("measured"):
+            self.reco_tested_measured(p, result)
+            return
         sc = next((x for x in self.scenes if x["id"] == result.get("replay")), None) or result.get("scene")
         try:
             est = estimate.Estimator(result, sc)
@@ -1654,7 +1678,34 @@ class App(ctk.CTk):
         p["warn"] = ""
         RecoWindow(self, p)
 
-    def apply_changes(self, changes):
+    def reco_tested_measured(self, p, result):
+        """A VR recommendation test finished. The headset caps fps, so the goal is judged as a frame-time
+        budget (work x 1.08 <= 1000 / goal) and the next step starts from the profile shifted by how far the
+        test landed from its estimate."""
+        import copy
+        from . import sweep
+        m = sweep.measurement(result)
+        if not m:
+            return
+        tested = {**p["own"], **{k: str(b) for k, (a, b) in p["testing"].items()}}
+        est = copy.copy(p["est"])
+        est.work0 += m["work_ms"] - est.work_ms(tested)
+        est.p99_0 += m["work_p99_ms"] - est.work_ms(tested, p99=True)
+        est.fps0, est.low_ratio = 1000 / est.work0, min(1.0, est.work0 / est.p99_0)
+        work = m["work_p99_ms"] if p["target"] == "low" else m["work_ms"]
+        p["met"] = work * estimate.HEADROOM <= 1000 / p["goal"]
+        p["tested"], p["tested_est"], p["tested_changes"] = result, p["testing_est"], p["testing"]
+        p["changes_next"] = {}
+        if not p["met"] and p["round"] < RecoWindow.ROUNDS:
+            p["goal_avg"] = p["goal"] / est.low_ratio if p["target"] == "low" else p["goal"]
+            nxt, _f0, p["f1"] = estimate.recommend(est, tested, p["goal_avg"],
+                                                   keep=set(p.get("keep", ())) | self.neutral_keep(p["src"]))
+            p["changes_next"] = drop_neutral(nxt)
+        p["est"] = est
+        p["warn"] = ""
+        RecoWindow(self, p)
+
+    def apply_changes(self, changes, ini_path=None):
         lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, a)}  >  {_shown(k, b)}" for k, (a, b) in changes.items())
         if not messagebox.askyesno("Change your iRacing settings?",
                                    f"These settings will be changed in your own iRacing graphics settings:\n\n{lines}\n\n"
@@ -1662,7 +1713,7 @@ class App(ctk.CTk):
                                    "first, and Undo puts it back."):
             return False
         try:
-            backup = engine.change_own({k: b for k, (a, b) in changes.items()})
+            backup = engine.change_own({k: b for k, (a, b) in drop_neutral(changes).items()}, ini_path)
         except (engine.BenchError, OSError) as e:
             messagebox.showerror("Not changed", str(e))
             return False
@@ -1847,6 +1898,24 @@ class HistoryWindow(ctk.CTkToplevel):
         self.destroy()
 
 
+def reco_source(profile):
+    """Where recommendations read and write settings, and how a recommendation is tested: from a VR sweep
+    profile when there is one (the VR settings file, short VR tests), else the monitor file and normal tests."""
+    if profile:
+        return {"ini_path": engine.vr_ini_path(), "test_mode": "vr", "passes": 1, "seconds": 40, "warmup": 15,
+                "measured": True}
+    import inspect
+    d = inspect.signature(engine.Run).parameters
+    return {"ini_path": engine.default_path(), "test_mode": "mine", "passes": d["passes"].default,
+            "seconds": d["seconds"].default, "warmup": d["warmup"].default, "measured": False}
+
+
+def drop_neutral(changes):
+    """Recommendations never change the settings a sweep holds neutral (dynamic detail, frame limiter, V-Sync)."""
+    from .sweep_levels import NEUTRAL
+    return {k: v for k, v in changes.items() if k not in NEUTRAL}
+
+
 def _shown(key, v):
     """A value as the window shows it (Low/Medium/High, On/Off)."""
     kind = options.info(key)[2]
@@ -1883,6 +1952,9 @@ class RecoWindow(ctk.CTkToplevel):
     def figures(self, avg):
         p = self.plan
         low = avg * p["est"].low_ratio
+        cap = getattr(p["est"], "refresh_hz", None)
+        if cap:         # the headset shows at most its refresh rate
+            return f"≈ {min(avg, cap):.0f} fps, 1% low ≈ {min(low, cap):.0f} (frame work {1000 / avg:.1f} ms)"
         return f"≈ {avg:.0f} fps, 1% low ≈ {low:.0f}"
 
     def draw(self):
@@ -1896,7 +1968,7 @@ class RecoWindow(ctk.CTkToplevel):
         if t:
             sc = t["score"]
             got = sc.get("low1_fps") if p["target"] == "low" else sc["avg_fps"]
-            met = got and got >= p["goal"] - 0.5
+            met = p["met"] if "met" in p else got and got >= p["goal"] - 0.5
             head = (f"Tested on your PC: {sc['avg_fps']:.1f} fps, 1% low {sc.get('low1_fps') or 0:.1f} "
                     f"(estimated {self.figures(p['tested_est'])}). ")
             if met:
@@ -1945,7 +2017,10 @@ class RecoWindow(ctk.CTkToplevel):
                 ctk.CTkCheckBox(box, text="", variable=var, width=22, checkbox_width=18, checkbox_height=18,
                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=LINE,
                                 command=lambda k=k: self.toggle_keep(k)).grid(row=i, column=0, padx=(10, 0))
-            name = options.info(k)[0] + ("" if k in estimate.MEASURED else "  (rough)")
+            if hasattr(p["est"], "measured"):
+                name = options.info(k)[0] + ("  (measured on your PC)" if p["est"].measured(k) else "  (rough)")
+            else:
+                name = options.info(k)[0] + ("" if k in estimate.MEASURED else "  (rough)")
             ctk.CTkLabel(box, text=name, font=font(13, "bold"), text_color=TEXT, anchor="w"
                          ).grid(row=i, column=1, sticky="w", padx=8, pady=4)
             ctk.CTkLabel(box, text=_shown(k, a), font=font(13), text_color=MUTED).grid(row=i, column=2, padx=6)
@@ -1975,7 +2050,9 @@ class RecoWindow(ctk.CTkToplevel):
     def toggle_keep(self, k):
         self.keep ^= {k}
         p = self.plan
-        p["changes"], p["f0"], p["f1"] = estimate.recommend(p["est"], p["own"], p["goal_avg"], keep=self.keep)
+        neutral = self.app.neutral_keep(p["src"]) if p.get("src") else set()
+        changes, p["f0"], p["f1"] = estimate.recommend(p["est"], p["own"], p["goal_avg"], keep=self.keep | neutral)
+        p["changes"] = drop_neutral(changes)
         p["keep"] = set(self.keep)
         self.draw()
 
@@ -2009,7 +2086,7 @@ class RecoWindow(ctk.CTkToplevel):
             self.destroy()
 
     def apply(self):
-        if self.app.apply_changes(self.final_changes()):
+        if self.app.apply_changes(self.final_changes(), (self.plan.get("src") or {}).get("ini_path")):
             self.destroy()
 
 
