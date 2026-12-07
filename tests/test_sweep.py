@@ -229,3 +229,13 @@ def test_a_steady_pass_never_asks(vr_ini):
     s = make(Fake())
     s.confirm = lambda msg: pytest.fail("asked about the headset on a steady pass")
     s.run()
+
+
+def test_settings_changed_between_tests_stops_the_sweep(vr_ini):
+    def script(n, v):
+        if n == 2:              # changed in iRacing while the sweep was between tests
+            vr_ini.write_text(INI.replace("MaxCarsToDraw=20", "MaxCarsToDraw=30"))
+    fake = Fake(script)
+    with pytest.raises(sw.SweepError, match="changed since this sweep started"):
+        make(fake).run()
+    assert len(fake.calls) == 2

@@ -274,6 +274,8 @@ class App(ctk.CTk):
         self.after(1500, self.warm_up)
         self.after(400, self.check_iracing_folder)
         self.after(700, self.check_left_on_test)
+        self._own_sig = {}
+        self.after(2000, self.watch_own)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
 
     # ---------- scenes ----------
@@ -1298,7 +1300,54 @@ class App(ctk.CTk):
         """The settings file the current screen test uses (the VR one for the headset test)."""
         return engine.vr_ini_path() if self.MODES.get(self.mode_menu.get()) == "vr" else inifile.default_path()
 
+    def own_files_quiet(self):
+        """True when the person's iRacing files hold their own settings and nothing here is writing them: no
+        test or sweep running (a test's settings are in the file then), none left unfinished."""
+        return not (self.run_obj or getattr(self, "sweep_busy", False) or engine.MARKER.exists()
+                    or engine.unrestored())
+
+    def refresh_own(self, say=True):
+        """Re-read My settings from the person's iRacing file if it changed since it was read (they changed a
+        setting in iRacing). Rows they edited here keep their edit. Never while a test is using the file."""
+        path = self.own_ini()
+        sig = file_sig(path)
+        if sig is None or sig == self._own_sig.get(str(path)) or not self.own_files_quiet():
+            return
+        self._own_sig[str(path)] = sig
+        if path == inifile.default_path():
+            _short, self.OWN_LONG = engine.own_screens()
+        if self.base.get("key") != presets.MINE or not self.rows:
+            return
+        new = presets.load(presets.MINE, path)
+        merged, moved = merge_own(self.base["settings"], self.current(), new["settings"])
+        self.base = new
+        if moved:
+            self.fill(merged)
+            if say:
+                names = ", ".join(options.info(k)[0] for k in moved[:4]) + (" and more" if len(moved) > 4 else "")
+                self.log(f"Your iRacing settings changed ({names}). My settings now has the new values.")
+                self.set_status("My settings updated from your iRacing file.")
+        else:
+            self.changed()
+
+    def watch_own(self):
+        try:
+            self.refresh_own()
+        except Exception as e:          # a half-read file or the like: try again on the next check
+            self.log(f"Couldn't re-read your iRacing settings: {e}")
+        self.after(2000, self.watch_own)
+
+    def own_busy(self):
+        """Refuse a change to the person's own files while a test or sweep is using them. True if refused."""
+        if self.run_obj or getattr(self, "sweep_busy", False):
+            messagebox.showinfo("A test is running", "Your iRacing settings are in use by the test that's running. "
+                                "Wait for it to finish (or stop it), then try again.")
+            return True
+        return False
+
     def load_preset(self, key):
+        if key == presets.MINE:
+            self._own_sig[str(self.own_ini())] = file_sig(self.own_ini())
         self.base = presets.load(key, self.own_ini() if key == presets.MINE else None)
         self.preset_seg.set(self.base["name"])
         self.fill(self.base["settings"])
@@ -1499,6 +1548,10 @@ class App(ctk.CTk):
             return
         if not self.check_left_on_test(before_run=True):
             return
+        try:
+            self.refresh_own()          # run with My settings as the file is right now
+        except (OSError, ValueError):
+            pass
         self.result = None
         self.submit_btn.configure(state="disabled")
         self.bar.set(0)
@@ -1723,7 +1776,11 @@ class App(ctk.CTk):
         p["warn"] = ""
         RecoWindow(self, p)
 
-    def apply_changes(self, changes, ini_path=None):
+    def apply_changes(self, changes, ini_path=None, expect=None):
+        """expect: the person's settings the recommendation was worked out from; if their file differs now,
+        nothing is written (it would overwrite what they changed since)."""
+        if self.own_busy():
+            return False
         lines = "\n".join(f"{options.info(k)[0]}:  {_shown(k, a)}  >  {_shown(k, b)}" for k, (a, b) in changes.items())
         where = file_label(ini_path or engine.default_path())
         if not messagebox.askyesno("Change your iRacing settings?",
@@ -1733,17 +1790,21 @@ class App(ctk.CTk):
                                    "first, and Undo puts it back."):
             return False
         try:
-            backup = engine.change_own({k: b for k, (a, b) in drop_neutral(changes).items()}, ini_path)
+            backup = engine.change_own({k: b for k, (a, b) in drop_neutral(changes).items()}, ini_path,
+                                       expect=expect)
         except (engine.BenchError, OSError) as e:
             messagebox.showerror("Not changed", str(e))
             return False
         self.log(f"Changed {len(changes)} of your iRacing settings. Backup: {backup}")
         self.set_status("Your iRacing settings were changed. Undo is below.")
         self.show_undo()
+        self.refresh_own(say=False)
         return True
 
     def sync_replay(self):
         """Copy the in-car graphics settings to the replay ones, in the file for the display mode chosen on Home."""
+        if self.own_busy():
+            return
         mode = self.MODES[self.mode_menu.get()]
         path = display_file(mode)
         where = file_label(path)
@@ -1775,6 +1836,7 @@ class App(ctk.CTk):
         self.log(f"Your {where} replay settings now match in-car ({len(diff)} changed).")
         self.set_status("Replay settings now match in-car. Undo is below.")
         self.show_undo()
+        self.refresh_own(say=False)
 
     def show_undo(self):
         if engine.LAST_CHANGE.exists():
@@ -1783,21 +1845,29 @@ class App(ctk.CTk):
             self.undo_btn.configure(text="", state="disabled")
 
     def undo_change(self):
-        if not engine.LAST_CHANGE.exists():
+        if not engine.LAST_CHANGE.exists() or self.own_busy():
             return
         m = json.loads(engine.LAST_CHANGE.read_text())
-        lines = "\n".join(f"{options.info(k)[0]}" for k in m.get("changes", {}))
-        if not messagebox.askyesno("Undo", f"Put back your iRacing settings from before the change on {m.get('time')}?"
-                                   f"\n\nChanged then:\n{lines}"):
+        lines = "\n".join(sorted(undo_names(m)))
+        if not messagebox.askyesno("Undo", f"Take back the settings change from {m.get('time')}?\n\nChanged then:\n"
+                                   f"{lines}\n\nOnly these go back. Any you've changed again since stay as you set "
+                                   "them, and nothing else is touched."):
             return
         try:
-            engine.undo_own()
+            done = engine.undo_own()
         except (engine.BenchError, OSError) as e:
             messagebox.showerror("Not undone", str(e))
             return
-        self.log("Your iRacing settings are back as they were before the change.")
+        kept = done.get("kept") or {}
+        if kept:
+            names = "\n".join(f"{undo_names({'undo': {'': {k: 0}}}).pop()}: {v}" for k, v in kept.items())
+            messagebox.showinfo("Undone", "Taken back, except these, which you changed again since (yours stay):"
+                                f"\n\n{names}")
+        self.log("Your iRacing settings change was taken back" + (f" ({len(kept)} you changed since kept)." if kept
+                                                                 else "."))
         self.set_status("Your settings are back as they were.")
         self.show_undo()
+        self.refresh_own(say=False)
 
     def open_results(self):
         engine.RESULTS.mkdir(parents=True, exist_ok=True)
@@ -1971,6 +2041,28 @@ def run_kwargs(overrides):
     return {"launcher": launcher.press_launch, **overrides}
 
 
+def file_sig(path):
+    """(modified time, size) of a file, or None if it isn't there: changes whenever the file is saved."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def merge_own(old_base, rows, new_base):
+    """The settings rows after the person's own iRacing file changed: a row still on the value read before takes
+    the new one; a row they changed here in the app keeps their change. Returns (rows, keys that moved)."""
+    merged, moved = {}, []
+    for k, v in rows.items():
+        if str(old_base.get(k)) == v and k in new_base and str(new_base[k]) != v:
+            merged[k] = str(new_base[k])
+            moved.append(k)
+        else:
+            merged[k] = v
+    return merged, moved
+
+
 def display_file(mode):
     """The settings file iRacing uses in this display mode: the VR (OpenXR) file in VR, else the monitor one."""
     return engine.vr_ini_path() if mode == "vr" else engine.default_path()
@@ -1988,6 +2080,22 @@ def pick_profile(given, mode, latest):
     if given:
         return given
     return latest if mode == "vr" else None
+
+
+def undo_names(m):
+    """The settings a change record covers, as the person knows them (replay ones marked)."""
+    out = set()
+    plan = m.get("undo")
+    if plan is None:
+        ch = m.get("changes") or {}
+        plan = {"": {f"{inifile.REPLAY if m.get('pairs') else inifile.DRIVE}/{k}": 0
+                     for k in (set().union(*ch.values()) if m.get("pairs") else ch)}}
+    for keys in plan.values():
+        for sk in keys:
+            sec, _, k = sk.rpartition("/")
+            name = options.info(k)[0] if k in options.OPTIONS else k
+            out.add(f"{name} (replay)" if sec.endswith(inifile.REPLAY) else name)
+    return out
 
 
 def drop_neutral(changes):
@@ -2166,7 +2274,8 @@ class RecoWindow(ctk.CTkToplevel):
             self.destroy()
 
     def apply(self):
-        if self.app.apply_changes(self.final_changes(), (self.plan.get("src") or {}).get("ini_path")):
+        if self.app.apply_changes(self.final_changes(), (self.plan.get("src") or {}).get("ini_path"),
+                                  expect=self.plan.get("own")):
             self.destroy()
 
 

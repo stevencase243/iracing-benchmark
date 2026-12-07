@@ -5,6 +5,8 @@ benchmark settings are written to both. Only keys that already exist are changed
 """
 import os
 import re
+import shutil
+import time
 from pathlib import Path
 
 LINE = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)([^;\r\n]*?)(\s*;.*)?$")
@@ -18,6 +20,49 @@ FORCED = {USER: {"reduceFramerate_WhenFocusLost": "0"}}
 
 INI_NAME = "rendererDX11Monitor.ini"
 _CHOSEN = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "irbench" / "iracing_folder.txt"
+
+
+def _swap_in(tmp, dst):
+    """Move a finished temp file over dst in one step, so dst is always either the old file or the new one,
+    never half-written. Windows refuses for a moment while another program has the file open: retry."""
+    try:
+        for attempt in range(10):
+            try:
+                os.replace(tmp, dst)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.2)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def _tmp_for(dst):
+    dst = Path(dst)
+    return dst.with_name(f".{dst.name}.irbench-{os.getpid()}.tmp")
+
+
+def write_whole(path, data):
+    """Write bytes to path all-or-nothing (a crash or power cut mid-write leaves the old file)."""
+    tmp = _tmp_for(path)
+    try:
+        tmp.write_bytes(data)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    _swap_in(tmp, path)
+
+
+def copy_whole(src, dst):
+    """shutil.copy2, but all-or-nothing like write_whole."""
+    tmp = _tmp_for(dst)
+    try:
+        shutil.copy2(src, tmp)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    _swap_in(tmp, dst)
 
 
 def _known_documents():
@@ -167,7 +212,7 @@ class Ini:
         return missing
 
     def save(self, path=None):
-        Path(path or self.path).write_bytes("".join(self.lines).encode("utf-8", errors="surrogateescape"))
+        write_whole(Path(path or self.path), "".join(self.lines).encode("utf-8", errors="surrogateescape"))
 
     def display(self):
         d, m = self.section("Display"), self.section("MonitorSetup")

@@ -16,11 +16,12 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
-from .inifile import DRIVE, REPLAY, Ini, default_path
+from .inifile import DRIVE, REPLAY, Ini, copy_whole, default_path
 
 __version__ = "0.5.1"
 SIM = "iRacingSim64DX11.exe"
@@ -272,7 +273,7 @@ def put_back(pairs, say=None):
     for attempt in range(4):
         for b, live in pairs:
             if not _same(b, live):
-                shutil.copy2(b, live)
+                copy_whole(b, live)
         time.sleep(3 if attempt < 3 else 0)
         bad = [live for b, live in pairs if not _same(b, live)]
         if not bad:
@@ -406,8 +407,9 @@ def restore_pending():
     if sim_running():
         return "A previous benchmark didn't finish. Close iRacing's sim and restart this program to restore your settings."
     pairs = [(m["backup"], m["ini"])] + ([(m["app_backup"], m["app_ini"])] if m.get("app_backup") else [])
-    put_back(pairs)
-    MARKER.unlink()
+    with own_files():
+        put_back(pairs)
+        MARKER.unlink()
     return f"Restored your iRacing settings from {m['backup']}"
 
 
@@ -452,6 +454,10 @@ class Run:
 
     # ---------- steps ----------
     def backup_and_apply(self):
+        with own_files():
+            self._backup_and_apply()
+
+    def _backup_and_apply(self):
         if self.vr and not self.ini_path.exists():
             raise BenchError("Couldn't find iRacing's VR settings. Run iRacing in VR once (pick OpenXR when it asks), "
                              "close it, then try again.")
@@ -517,8 +523,9 @@ class Run:
                 self.say("Closing the iRacing sim to put your settings back...")
                 close_sim()
             pairs = [(self.backup, self.ini_path)] + ([(self.app_backup, self.app_ini)] if self.app_backup else [])
-            put_back(pairs)
-            MARKER.unlink()
+            with own_files():
+                put_back(pairs)
+                MARKER.unlink()
             self.say("Your own iRacing settings are back.")
 
     def wait_for_replay(self):
@@ -786,6 +793,23 @@ class Run:
 LAST_CHANGE = APPDATA / "last_settings_change.json"
 
 
+# One writer at a time: a test putting its settings in (or the user's back), and the app changing the user's
+# own settings, never read and write the same file at once (that would lose one of the two writes).
+FILES = threading.RLock()
+LOCK_WAIT_S = 15
+
+
+@contextmanager
+def own_files():
+    if not FILES.acquire(timeout=LOCK_WAIT_S):
+        raise BenchError("Your iRacing settings are busy: a test is using them right now. Nothing was changed. "
+                         "Try again when it's done.")
+    try:
+        yield
+    finally:
+        FILES.release()
+
+
 def _own_change_ok():
     if sim_running():
         raise BenchError("Close the iRacing sim first. It saves its own settings when it closes and would undo this.")
@@ -793,17 +817,41 @@ def _own_change_ok():
         raise BenchError("A benchmark test hasn't finished putting your settings back yet.")
 
 
-def change_own(changes, ini_path=None):
+def _record_change(undo, backup, ini, extra):
+    """Remember what a change did, value by value ({file: {"Section/key": [before, after]}}), so Undo can take
+    back exactly that and nothing the person changed since."""
+    LAST_CHANGE.write_text(json.dumps({"ini": str(ini), "backup": str(backup), "undo": undo,
+                                       "time": f"{datetime.now():%Y-%m-%d %H:%M}", **extra}))
+
+
+def change_own(changes, ini_path=None, expect=None):
     """Write {key: new value} to the user's own [Graphics Options], and to [Replay Graphics] for the keys that
     has, so replays look and run like driving; no display, screen, view angle or other section is touched.
-    Backs the file up first; undo_own() puts it back."""
+    expect: {key: value the change was worked out from}; if the file no longer has those (changed in iRacing
+    since), nothing is written. Backs the file up first; undo_own() takes the change back."""
     ini_path = Path(ini_path or default_path())
+    with own_files():
+        return _change_own(changes, ini_path, expect or {})
+
+
+def _change_own(changes, ini_path, expect):
     _own_change_ok()
+    now0 = Ini(ini_path).section(DRIVE)
+    moved = [k for k, v in expect.items() if k in now0 and now0[k][0] != str(v)]
+    if moved:
+        raise BenchError("Your iRacing settings changed since these were worked out (" + ", ".join(moved[:5])
+                         + (" and more" if len(moved) > 5 else "") + "). Nothing was changed: press Find "
+                         "settings again.")
     keep_originals(ini_path)
     backup = BACKUPS / f"before_change_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
     shutil.copy2(ini_path, backup)
     ini = Ini(ini_path)
-    replay = ini.section(REPLAY)
+    replay, drive = ini.section(REPLAY), ini.section(DRIVE)
+    undo = {}
+    for k, v in changes.items():
+        for sec, have in ((DRIVE, drive), (REPLAY, replay)):
+            if k in have and have[k][0] != str(v):
+                undo[f"{sec}/{k}"] = [have[k][0], str(v)]
     for k, v in changes.items():
         if not ini.set(DRIVE, k, v):
             raise BenchError(f"{k} isn't in your iRacing settings file. Nothing was changed.")
@@ -815,11 +863,9 @@ def change_own(changes, ini_path=None):
     bad = [k for k, v in changes.items()
            if now.get(k, ("",))[0] != str(v) or (k in replay and now_r.get(k, ("",))[0] != str(v))]
     if bad:
-        shutil.copy2(backup, ini_path)
+        copy_whole(backup, ini_path)
         raise BenchError("Couldn't write " + ", ".join(bad) + ". Nothing was changed.")
-    LAST_CHANGE.write_text(json.dumps({"ini": str(ini_path), "backup": str(backup),
-                                       "changes": {k: str(v) for k, v in changes.items()},
-                                       "time": f"{datetime.now():%Y-%m-%d %H:%M}"}))
+    _record_change({str(ini_path): undo}, backup, ini_path, {"changes": {k: str(v) for k, v in changes.items()}})
     # these are now the person's own choice, even where they match the last test's settings
     LAST_RUN.unlink(missing_ok=True)
     return backup
@@ -836,6 +882,11 @@ def sync_replay(ini_paths):
     """Copy the in-car value of every replay setting into [Replay Graphics], in each file given that exists,
     so replays match driving 1-1. Backs each changed file up; undo_own() puts them all back.
     Returns {file: {key: (old replay value, new)}} for the files that changed."""
+    with own_files():
+        return _sync_replay(ini_paths)
+
+
+def _sync_replay(ini_paths):
     _own_change_ok()
     ts = f"{datetime.now():%Y-%m-%d_%H%M%S}"
     changed, pairs = {}, []
@@ -853,30 +904,65 @@ def sync_replay(ini_paths):
             ini.set(REPLAY, k, new)
         ini.save()
         if replay_differences(path):
-            shutil.copy2(backup, path)
+            copy_whole(backup, path)
             for b, live in pairs:
-                shutil.copy2(b, live)
+                copy_whole(b, live)
             raise BenchError(f"Couldn't write the replay settings in {path.name}. Nothing was changed.")
         pairs.append((str(backup), str(path)))
         changed[str(path)] = diff
     if pairs:
-        LAST_CHANGE.write_text(json.dumps({"ini": pairs[0][1], "backup": pairs[0][0], "pairs": pairs,
-                                           "changes": {f: {k: n for k, (_o, n) in d.items()} for f, d in
-                                                       changed.items()},
-                                           "time": f"{datetime.now():%Y-%m-%d %H:%M}"}))
+        undo = {f: {f"{REPLAY}/{k}": [o, n] for k, (o, n) in d.items()} for f, d in changed.items()}
+        _record_change(undo, pairs[0][0], pairs[0][1], {"pairs": pairs})
     return changed
 
 
+def _undo_plan(m):
+    """{file: {"Section/key": [before, after]}} for a change record, old-style records included (those kept
+    only the new values: the before values come from the backup taken just before the change)."""
+    if "undo" in m:
+        return m["undo"]
+    plan = {}
+    if m.get("pairs"):                                              # an old replay sync
+        for b, live in m["pairs"]:
+            before = Ini(b).section(REPLAY)
+            plan[live] = {f"{REPLAY}/{k}": [before[k][0], n] for k, n in (m.get("changes") or {}).get(live, {}).items()
+                          if k in before}
+        return plan
+    before = Ini(m["backup"])
+    secs = {s: before.section(s) for s in (DRIVE, REPLAY)}
+    plan[m["ini"]] = {f"{s}/{k}": [secs[s][k][0], str(n)] for k, n in (m.get("changes") or {}).items()
+                      for s in (DRIVE, REPLAY) if k in secs[s]}
+    return plan
+
+
 def undo_own():
-    """Put back the settings file(s) from before the last change_own() or sync_replay()."""
+    """Take back the last change_own() or sync_replay(): each setting it changed goes back to what it was,
+    unless the person has changed that setting again since (then theirs stays). Settings it didn't change are
+    never touched. Returns the record, with "kept": {"Section/key": value now} for the ones left alone."""
     if not LAST_CHANGE.exists():
         raise BenchError("There's no settings change to undo.")
-    if sim_running():
-        raise BenchError("Close the iRacing sim first.")
-    m = json.loads(LAST_CHANGE.read_text())
-    put_back([tuple(pr) for pr in m["pairs"]] if m.get("pairs") else [(m["backup"], m["ini"])])
-    LAST_CHANGE.unlink()
-    return m
+    with own_files():
+        _own_change_ok()
+        m = json.loads(LAST_CHANGE.read_text())
+        plan = _undo_plan(m)
+        kept = {}
+        for path, keys in plan.items():
+            if not Path(path).exists():
+                continue
+            ini = Ini(path)
+            secs = {s: ini.section(s) for s in (DRIVE, REPLAY)}
+            ts = f"{datetime.now():%Y-%m-%d_%H%M%S}"
+            shutil.copy2(path, BACKUPS / f"before_undo_{Path(path).stem}_{ts}.ini")
+            for sk, (old, new) in keys.items():
+                sec, k = sk.split("/", 1)
+                now = secs.get(sec, {}).get(k, (None,))[0]
+                if now == new:
+                    ini.set(sec, k, old)
+                elif now is not None and now != old:
+                    kept[sk if len(plan) == 1 else f"{Path(path).name}: {sk}"] = now
+            ini.save()
+        LAST_CHANGE.unlink()
+        return {**m, "kept": kept}
 
 
 def own_screens(ini_path=None):

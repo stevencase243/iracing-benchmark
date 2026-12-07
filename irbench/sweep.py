@@ -163,6 +163,9 @@ class Sweep:
             v = v or self.planner.next_variant()        # v is kept when its test runs again
             if v is None:
                 break
+            if graphics_sha256(engine.vr_ini_path()) != self.baseline_sha256:
+                # changed in iRacing (or by the app) between tests: the rest would be measured from other settings
+                raise SweepError(CHANGED_MSG)
             self.say(f"Test {self.planner.order + 1}: {v['label']}", variant=v)
             settings = {**self.baseline, **NEUTRAL, **v["changes"]}
             run = self.run_factory(settings, passes=1, seconds=40, warmup=15, test_mode="vr", scene=self.scene,
