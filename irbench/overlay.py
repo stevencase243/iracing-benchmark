@@ -127,9 +127,9 @@ class Overlay(ctk.CTkToplevel):
             return
         if getattr(self, "stopping", False) and not msg.startswith(("Stopped", "Problem", "Your own")):
             return
-        if s.get("waiting"):
+        if "Open iRacing" in msg:
             title = s.get("scene") or "the benchmark replay"
-            self.show(f"Launching '{title}' in iRacing...\nIf it doesn't start, click Launch on it in Replays.",
+            self.show(f"Open iRacing ▸ Replays ▸ click Launch on\n'{title}'",
                       ("Put your headset on. " if s.get("vr") else "iRacing's display mode (top right of the iRacing app) "
                        "must be Monitor, not VR. ") + f"The test takes over once it loads. {STOP_KEY} stops it.", 0.08)
         elif s.get("loading"):

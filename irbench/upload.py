@@ -26,8 +26,8 @@ def submit(result):
         return False, f"Couldn't reach the leaderboard ({e}). Your result is saved on this PC."
     if body.get("ok"):
         return True, f"Submitted. You're #{body.get('rank', '?')} in {result['preset']}."
-    if body.get("signin") or body.get("error") == "sign in again":
-        account.save(discord=None)      # the leaderboard doesn't know this sign-in: sign in afresh
+    if body.get("error") == "sign in again":
+        account.save(discord=None)
         return False, "Your Discord sign-in has expired. Sign in again on Home, then submit."
     return False, f"The leaderboard didn't accept it: {body.get('error', 'unknown reason')}"
 
