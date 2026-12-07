@@ -54,15 +54,20 @@ def applicable(key, scene, settings=None):
     return True
 
 
+def sweepable(key):
+    """A setting with levels that changes rendering work (whatever the scene)."""
+    group = options.info(key)[1]
+    return key not in EXCLUDED and key not in NEUTRAL and group != "Advanced" and bool(levels(key))
+
+
+def remaining_keys():
+    """The settings a remaining-settings sweep tests: every sweepable one outside the common set."""
+    return [k for k in options.OPTIONS if sweepable(k) and k not in CALIBRATION]
+
+
 def full_sweep_keys(scene, settings=None):
     """Every setting with levels that changes rendering work and this scene can show."""
-    out = []
-    for key, (_label, group, kind, _note) in options.OPTIONS.items():
-        if key in EXCLUDED or key in NEUTRAL or group == "Advanced" or not levels(key):
-            continue
-        if applicable(key, scene, settings):
-            out.append(key)
-    return out
+    return [k for k in options.OPTIONS if sweepable(k) and applicable(k, scene, settings)]
 
 
 def expected_cost(key):

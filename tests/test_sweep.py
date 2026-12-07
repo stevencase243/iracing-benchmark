@@ -164,3 +164,30 @@ def test_second_pass_only_when_noisy(vr_ini):
     assert asked[json.dumps({"SSAO": "0"})] is True             # 0.2 ms: between noise and twice it
     assert asked[json.dumps({"MaxCarsToDraw": "64"})] is False  # 3 ms: clearly a cost
     assert all(c["more_if"] is None for c in fake.calls if c["variant"]["kind"] == "baseline")
+
+
+def _sweep(kind, fake):
+    return sw.Sweep(kind, SCENE, 90, status=lambda *a, **k: None, run_factory=fake, launcher=None, sampler=None)
+
+
+def test_remaining_profile_adds_the_earlier_common_results(vr_ini):
+    common = _sweep("calibration", Fake())
+    common.id = "2026-01-01_100000_calibration"
+    common.run()
+    rest = _sweep("remaining", Fake())
+    rest.id = "2026-01-01_120000_remaining"
+    prof = json.loads(rest.run().read_text())
+    assert prof["scenario"] == "remaining"
+    assert prof["costs"]["MaxCarsToDraw"]["64"]["d_work_ms"] == pytest.approx(3.0)
+    assert prof["merged_from"] == [common.id]
+
+
+def test_results_not_combined_when_settings_changed_between_sweeps(vr_ini):
+    common = _sweep("calibration", Fake())
+    common.id = "2026-01-01_100000_calibration"
+    common.run()
+    vr_ini.write_text(INI.replace("MaxCarsToDraw=20", "MaxCarsToDraw=30"))
+    rest = _sweep("remaining", Fake())
+    rest.id = "2026-01-01_120000_remaining"
+    prof = json.loads(rest.run().read_text())
+    assert "MaxCarsToDraw" not in prof["costs"] and not prof.get("merged_from")

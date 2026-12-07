@@ -44,6 +44,10 @@ def _chunks(keys):
     return out
 
 
+# calibration: the common, costly settings; remaining: every other setting; full: both
+SCENARIOS = ("calibration", "remaining", "full")
+
+
 class Planner:
     def __init__(self, scenario, baseline, scene):
         self.scenario = scenario
@@ -62,17 +66,21 @@ class Planner:
         self.noise_ms = MIN_NOISE_MS
         self._front = []
 
+        if scenario not in SCENARIOS:
+            raise ValueError(f"Unknown sweep kind {scenario!r}: use one of {', '.join(SCENARIOS)}.")
         self._add(self._baseline())
         self._add(self._baseline())
         cal = [k for k in sl.CALIBRATION if sl.applicable(k, self.scene, self.baseline) and sl.levels(k)]
+        if scenario == "remaining":
+            cal = []
         cal.sort(key=sl.expected_cost, reverse=True)
         for key in cal:
             self.keys[key] = {"status": "active", "points": {}, "pending": []}
             for lvl in self._extremes(key):
                 if lvl != self.baseline.get(key):
                     self._add(self._level(key, lvl))
-        if scenario == "full":
-            extra = [k for k in sl.full_sweep_keys(self.scene, self.baseline) if k not in cal]
+        if scenario in ("full", "remaining"):
+            extra = [k for k in sl.full_sweep_keys(self.scene, self.baseline) if k not in sl.CALIBRATION]
             extra.sort(key=_order_key)
             for key in extra:
                 self.keys[key] = {"status": "pending", "points": {}, "pending": []}

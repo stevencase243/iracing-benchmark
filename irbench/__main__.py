@@ -1,7 +1,7 @@
 """Command line: python -m irbench [--preset low|medium|high|highest] [--set Key=Value ...] [--passes 3]
 [--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--autolaunch]   (no arguments: open the window)
 
-Sweep (VR): python -m irbench --sweep calibration|full [--goal 90] [--scene ID] [--no-autolaunch]
+Sweep (VR): python -m irbench --sweep calibration|remaining|full [--goal 90] [--scene ID] [--no-autolaunch]
             python -m irbench --resume SWEEP_ID [--no-autolaunch]
 --autolaunch presses Launch on the replay in the iRacing app for you (on by default for sweeps);
 --no-autolaunch leaves it to you."""
@@ -45,7 +45,7 @@ def main(argv):
                 s = sweep.Sweep(sweep_kind, scene, goal, status=say, launcher=press)
             print(f"Sweep {s.id}")
             print(s.run())
-        except sweep.SweepError as e:
+        except (sweep.SweepError, ValueError) as e:
             print(e)
             return 1
         return 0

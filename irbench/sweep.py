@@ -165,6 +165,30 @@ class Sweep:
             self.save()
         return self._write_profile()
 
+    def _add_earlier(self, profile):
+        """A common or remaining sweep measures only part of the settings: add what the newest earlier sweep of
+        the same replay measured for the other settings, when it started from exactly the same settings (each
+        cost is measured against those settings, so after a change they no longer add up)."""
+        if not SWEEPS.exists():
+            return
+        found = []
+        for f in SWEEPS.glob("*/profile.json"):
+            if f.parent.name == self.id:
+                continue
+            try:
+                other = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if other.get("scene") == profile["scene"] and other.get("baseline", {}).get("settings") == self.baseline:
+                found.append((f.stat().st_mtime, other))
+        if not found:
+            return
+        other = max(found, key=lambda t: t[0])[1]
+        added = {k: v for k, v in (other.get("costs") or {}).items() if k not in profile["costs"]}
+        if added:
+            profile["costs"].update(added)
+            profile["merged_from"] = [other["sweep"]]
+
     def _write_profile(self):
         pl = self.planner
         base = [pl.results[i]["m"] for i in pl.baselines]
@@ -174,7 +198,8 @@ class Sweep:
             return round(statistics.mean(vals), 3) if vals else None
         sources = Counter(r["m"].get("work_source") for r in pl.results.values())
         profile = {
-            "version": 1, "sweep": self.id, "scene": self.scene.get("id"), "refresh_hz": REFRESH_HZ,
+            "version": 1, "sweep": self.id, "scenario": self.scenario, "scene": self.scene.get("id"),
+            "refresh_hz": REFRESH_HZ,
             "goal": self.goal, "neutral": NEUTRAL,
             "baseline": {"settings": self.baseline,
                          **{k: mean(k) for k in ("cpu_ms", "gpu_ms", "work_ms", "work_p99_ms", "avg_fps", "low1_fps")}},
@@ -184,6 +209,8 @@ class Sweep:
             "work_source": sources.most_common(1)[0][0] if sources else None,
             "apps": procmon.summarise(sorted((self.dir / "apps").glob("*_apps.csv"))),
         }
+        if self.scenario != "full":
+            self._add_earlier(profile)
         out = self.dir / "profile.json"
         out.write_text(json.dumps(profile, indent=1))
         self.say(f"Sweep finished: {out}", done=True, profile=str(out))

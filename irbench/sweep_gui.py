@@ -1,4 +1,4 @@
-"""The Sweep page: run a calibration or full settings sweep in VR and show what each setting costs on this PC.
+"""The Sweep page: run a common, remaining or full settings sweep in VR and show what each setting costs on this PC.
 
 The pure helpers at the top (cost_rows, eta_seconds) are what the page shows; SweepPage is the window part.
 The sweep runs on a worker thread; its messages come back through a queue the page polls with after()."""
@@ -18,6 +18,9 @@ CHECKLIST = ["Headset at 120 Hz (Virtual Desktop streaming settings)",
              "Headset sleep off, so it doesn't sleep between tests",
              "iRacing display mode VR (OpenXR), top right of the iRacing app",
              "iRacing app open and signed in"]
+SWEEP_KINDS = [("calibration", "Common settings (about 1.5 h)"),
+               ("remaining", "Remaining settings (about 1–2 h)"),
+               ("full", "Full sweep: both (about 3 h)")]
 NEUTRAL_NOTE = ("Every test ran with dynamic detail (LOD fps target), the frame-rate limit and V-Sync off, so no "
                 "setting's cost was hidden. Recommendations never change those three.")
 
@@ -31,6 +34,29 @@ def level_label(key, level):
         if str(level) in values:
             return labels[values.index(str(level))]
     return str(level)
+
+
+def options_text(key):
+    """The levels a setting can take, as the person sees them."""
+    from . import sweep_levels as sl
+    if sl.is_slider(key):
+        return "%s to %s" % sl.slider_range(key)
+    return " / ".join(level_label(key, v) for v in sl.levels(key))
+
+
+def legend_rows():
+    """Which settings each sweep tests: the common ones (in the order a sweep tests them), then the rest, each
+    with its options and a note when only some replays can show it."""
+    from . import estimate, sweep_levels as sl
+    rows = []
+    for group, keys in (("Common", sl.CALIBRATION), ("Remaining", sl.remaining_keys())):
+        for key in keys:
+            note = ("day replays only" if key in estimate.NIGHT_OFF else
+                    "night replays only" if key in estimate.DAY_OFF else
+                    "only when anti-aliasing is MSAA" if key == "MSAASamples" else "")
+            rows.append({"group": group, "key": key, "setting": options.info(key)[0], "options": options_text(key),
+                         "note": note})
+    return rows
 
 
 def _level_order(key, level):
@@ -105,10 +131,17 @@ class SweepPage:
         ctk.CTkLabel(left, text="Measures what each graphics setting costs on your PC, in milliseconds of CPU and "
                      "GPU work per frame, by running the benchmark replay with one change at a time.",
                      font=G.font(12), text_color=G.MUTED, wraplength=320, justify="left").pack(**pad)
-        self.full = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(left, text="Full sweep: every setting, incl. ones that need a restart (hours)",
-                        variable=self.full, font=G.font(12), text_color=G.TEXT, fg_color=G.ACCENT,
-                        hover_color=G.ACCENT_HOVER, border_color=G.LINE).pack(pady=(14, 0), **pad)
+        ctk.CTkLabel(left, text="Which settings", font=G.font(12, "bold"), text_color=G.TEXT).pack(
+            pady=(14, 0), **pad)
+        self.kind_menu = ctk.CTkOptionMenu(left, values=[label for _k, label in SWEEP_KINDS], fg_color=G.CARD2,
+                                           button_color=G.LINE, text_color=G.TEXT, width=320,
+                                           dynamic_resizing=False)
+        self.kind_menu.set(SWEEP_KINDS[0][1])
+        self.kind_menu.pack(pady=(4, 0), **pad)
+        ctk.CTkLabel(left, text="Common: the 16 settings that usually cost the most. Remaining: every other "
+                     "setting; after a common sweep, its results are combined with that sweep's, as long as your "
+                     "settings haven't changed since. Full: both. The list is on the right.", font=G.font(11), text_color=G.DIM, wraplength=320,
+                     justify="left").pack(**pad)
         row = ctk.CTkFrame(left, fg_color="transparent")
         row.pack(fill="x", pady=(12, 0), padx=18)
         ctk.CTkLabel(row, text="FPS goal", font=G.font(12, "bold"), text_color=G.TEXT).pack(side="left")
@@ -160,9 +193,10 @@ class SweepPage:
             w.destroy()
         pad = dict(padx=16, anchor="w")
         if not profile:
-            ctk.CTkLabel(self.right, text="No sweep yet. Start one on the left: a calibration sweep takes about an "
-                         "hour and needs no clicks once it's going.", font=G.font(13), text_color=G.MUTED,
+            ctk.CTkLabel(self.right, text="No sweep yet. Start one on the left: the common settings sweep takes "
+                         "about 1.5 hours and needs no clicks once it's going.", font=G.font(13), text_color=G.MUTED,
                          wraplength=640, justify="left").pack(pady=16, **pad)
+            self.legend()
             return
         b = profile["baseline"]
         ctk.CTkLabel(self.right, text="What each setting costs on your PC", font=G.font(18, "bold"),
@@ -177,6 +211,11 @@ class SweepPage:
             ctk.CTkLabel(self.right, text=(f"Baseline drift over the sweep: {min(runs):.2f}–{max(runs):.2f} ms "
                                            f"({len(runs)} baseline runs, noise ±{profile.get('noise_ms', 0):.2f} "
                                            "ms)."), font=G.font(12), text_color=G.DIM).pack(**pad)
+        if profile.get("merged_from"):
+            ctk.CTkLabel(self.right, text=("Combines this sweep with your earlier sweep "
+                                           f"{', '.join(profile['merged_from'])}, which started from the same "
+                                           "settings."), font=G.font(12), text_color=G.DIM, wraplength=640,
+                         justify="left").pack(**pad)
         ctk.CTkLabel(self.right, text=NEUTRAL_NOTE, font=G.font(11), text_color=G.DIM, wraplength=640,
                      justify="left").pack(pady=(2, 8), **pad)
         goal_row = ctk.CTkFrame(self.right, fg_color="transparent")
@@ -200,6 +239,32 @@ class SweepPage:
                 for j, v in enumerate(vals):
                     tk.Label(t, text=v, font=G.tkfont(11), fg=G.TEXT if j == 0 else G.MUTED, bg=G.CARD
                              ).grid(row=i, column=j, sticky="w", padx=6)
+        self.legend()
+
+    def legend(self):
+        """Which settings each kind of sweep tests, with the options each one has."""
+        G, ctk = self.G, self.ctk
+        ctk.CTkLabel(self.right, text="WHICH SETTINGS EACH SWEEP TESTS", font=G.font(11, "bold"),
+                     text_color=G.DIM).pack(pady=(18, 2), padx=16, anchor="w")
+        ctk.CTkLabel(self.right, text="Every test restarts the sim, so any setting can be in either list. Common "
+                     "settings are the ones that usually cost the most; the full sweep tests both lists.",
+                     font=G.font(11), text_color=G.DIM, wraplength=640, justify="left").pack(padx=16, anchor="w")
+        t = tk.Frame(self.right, bg=G.CARD)
+        t.pack(fill="x", padx=16, pady=(6, 16))
+        last, i = None, 0
+        for r in legend_rows():
+            if r["group"] != last:
+                last = r["group"]
+                title = "COMMON SETTINGS" if last == "Common" else "REMAINING SETTINGS"
+                tk.Label(t, text=title, font=G.tkfont(10, "bold"), fg=G.ACCENT, bg=G.CARD).grid(
+                    row=i, column=0, columnspan=3, sticky="w", padx=6, pady=(8, 2))
+                i += 1
+            vals = (r["setting"], r["options"], r["note"])
+            for j, v in enumerate(vals):
+                tk.Label(t, text=v, font=G.tkfont(11, "bold" if j == 0 else "normal"),
+                         fg=G.TEXT if j == 0 else (G.MUTED if j == 1 else G.DIM), bg=G.CARD, wraplength=380,
+                         justify="left").grid(row=i, column=j, sticky="w", padx=6)
+            i += 1
 
     def cost_table(self, rows):
         G = self.G
@@ -285,7 +350,7 @@ class SweepPage:
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the fps you'd like, e.g. 90.")
             return
-        scenario = "full" if self.full.get() else "calibration"
+        scenario = next(k for k, label in SWEEP_KINDS if label == self.kind_menu.get())
         self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, status=self.q.put, stop_flag=flag))
 
     def resume(self):

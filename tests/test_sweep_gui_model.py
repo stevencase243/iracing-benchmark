@@ -32,3 +32,26 @@ def test_eta_uses_mean_variant_time():
     # 4 queued + 1 baseline (8 + 4 crosses 10) + 1 final baseline = 6 tests at 120 s
     assert sweep_gui.eta_seconds(state, [100, 140]) == 720
     assert sweep_gui.eta_seconds({"queue": [], "since_baseline": 0, "final_done": True}, [100]) == 0
+
+
+def test_scenario_choices_map_to_planner_kinds():
+    from irbench.sweep_plan import SCENARIOS
+    assert [k for k, _label in sweep_gui.SWEEP_KINDS] == ["calibration", "remaining", "full"]
+    assert {k for k, _label in sweep_gui.SWEEP_KINDS} == set(SCENARIOS)
+
+
+def test_legend_lists_each_setting_once_with_its_options():
+    from irbench import sweep_levels as sl
+    rows = sweep_gui.legend_rows()
+    common = [r for r in rows if r["group"] == "Common"]
+    rest = [r for r in rows if r["group"] == "Remaining"]
+    assert [r["key"] for r in common] == sl.CALIBRATION
+    assert rest and not {r["key"] for r in rest} & set(sl.CALIBRATION)
+    assert len({r["key"] for r in rows}) == len(rows)
+    assert not {r["key"] for r in rows} & (set(sl.NEUTRAL) | sl.EXCLUDED)
+    ssao = next(r for r in rows if r["key"] == "SSAO")
+    assert (ssao["setting"], ssao["options"]) == ("Ambient occlusion", "Off / On")
+    cars = next(r for r in rows if r["key"] == "MaxCarsToDraw")
+    assert cars["options"] == "%s to %s" % sl.slider_range("MaxCarsToDraw")
+    obj = next(r for r in rows if r["key"] == "ObjectDetail")
+    assert obj["options"] == " / ".join(sweep_gui.level_label("ObjectDetail", v) for v in sl.levels("ObjectDetail"))

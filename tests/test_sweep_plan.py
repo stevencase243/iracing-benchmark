@@ -163,3 +163,27 @@ def test_neutral_and_excluded_keys_never_varied():
     seen = drive(Planner("full", BASE, NIGHT), cost=lambda c: 0.5 * len(c))
     varied = {k for v in seen for k in v["changes"]}
     assert not varied & (set(sl.NEUTRAL) | sl.EXCLUDED)
+
+
+def _keys_tested(seen):
+    return {k for v in seen if v["kind"] != "baseline" for k in v["changes"]}
+
+
+def test_remaining_skips_the_common_settings():
+    seen = drive(Planner("remaining", BASE, NIGHT))
+    tested = _keys_tested(seen)
+    assert tested and not tested & set(sl.CALIBRATION)
+    assert tested == set(sl.full_sweep_keys(NIGHT, BASE)) - set(sl.CALIBRATION)
+
+
+def test_full_is_common_plus_remaining():
+    full = _keys_tested(drive(Planner("full", BASE, NIGHT)))
+    common = _keys_tested(drive(Planner("calibration", BASE, NIGHT)))
+    rest = _keys_tested(drive(Planner("remaining", BASE, NIGHT)))
+    assert full == common | rest
+
+
+def test_unknown_scenario_is_refused():
+    import pytest
+    with pytest.raises(ValueError):
+        Planner("heavy", BASE, NIGHT)
