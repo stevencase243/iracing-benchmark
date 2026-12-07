@@ -2,7 +2,7 @@
 
 Plays a standard iRacing replay (a "scene", like the tests in 3DMark) on your PC and measures fps, so results can be compared between PCs on a public leaderboard. Two Daytona night scenes (rain and dry, 60 cars) come with it; new scenes appear in the app as they're added.
 
-**Download:** get `iRacingBenchmark.zip` from the [latest release](../../releases/latest). It holds the app and both replays. They aren't in the code itself because the replays are 225 MB and 317 MB, over GitHub's 100 MB limit for files in a repository, so they ship in the release instead.
+**Download:** from the [latest release](../../releases/latest), get `iRacingBenchmark.zip` the first time: it holds the app and both replays (about 270 MB). To update, get the small `iRacingBenchmark-app-only.zip` instead: the app copied the replays into `Documents\iRacingeplay` the first time, so it doesn't need them again. They aren't in the code itself because the replays are 225 MB and 317 MB, over GitHub's 100 MB limit for files in a repository, so they ship in the release instead.
 
 **Leaderboard:** [iRacing Benchmark leaderboard](https://script.google.com/macros/s/AKfycbxX83Roub5AEzdaUwTOd0lYsK1m1giKzUCViKhPf4UFwCi1FR4w_EOtkbaSRqiD81_Eaw/exec). The headline tests are Triples 1440p and Ultrawide 1440p.
 
