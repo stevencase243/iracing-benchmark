@@ -412,24 +412,49 @@ class SweepPage:
             messagebox.showinfo("FPS goal", "Type the fps you'd like, e.g. 90.")
             return
         scenario = next(k for k, label in SWEEP_KINDS if label == self.kind_menu.get())
-        self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, status=self.q.put, stop_flag=flag))
+        self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, status=self.q.put, stop_flag=flag,
+                                          confirm=self.ask_headset))
 
     def resume(self):
         from . import sweep
         ids = sweep.Sweep.unfinished()
         if ids:
-            self._go(lambda flag: sweep.Sweep.resume(ids[0], status=self.q.put, stop_flag=flag))
+            self._go(lambda flag: sweep.Sweep.resume(ids[0], status=self.q.put, stop_flag=flag,
+                                                     confirm=self.ask_headset))
 
     def stop(self):
         if self.stop_flag:
             self.stop_flag.set()
             self.progress.configure(text="Stopping: putting your settings back...")
 
+    def ask_headset(self, msg):
+        """Called on the sweep's thread when a test's frames collapsed: ask on the window's thread and wait."""
+        reply = {"done": threading.Event(), "yes": False}
+        self.q.put({"ask": msg, "reply": reply})
+        reply["done"].wait()
+        return reply["yes"]
+
+    def _answer_headset(self, msg, reply):
+        app = self.app
+        app.deiconify()
+        app.lift()
+        app.attributes("-topmost", True)           # come to the front: the person may be in the headset
+        app.after(500, lambda: app.attributes("-topmost", False))
+        app.bell()
+        self.progress.configure(text="Waiting for you: is the headset asleep?")
+        try:
+            reply["yes"] = messagebox.askyesno("Is the headset asleep?", msg, parent=app)
+        finally:
+            reply["done"].set()
+
     def poll(self):
         import time
         try:
             while True:
                 s = self.q.get_nowait()
+                if "ask" in s:
+                    self._answer_headset(s["ask"], s["reply"])
+                    continue
                 if "variant" in s:
                     now = time.time()
                     if self.t_variant:

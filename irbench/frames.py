@@ -77,6 +77,31 @@ def from_sim(path):
             "fps_source": "iracing"}
 
 
+def longest_stall_s(path, floor=25.0, share=0.5):
+    """Seconds of the longest stretch where iRacing's own frame rate (10 samples a second) fell below `floor`
+    fps and below `share` of the pass's median: the headset asleep, or something else holding the frames.
+    0.0 when there's no such stretch or no file."""
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            vals = []
+            for row in csv.DictReader(f):
+                try:
+                    vals.append(float(row.get("FrameRate") or 0))
+                except ValueError:
+                    continue
+    except OSError:
+        return 0.0
+    vals = [v for v in vals if v > 0]
+    if not vals:
+        return 0.0
+    limit = min(floor, share * statistics.median(vals))
+    longest = run = 0
+    for v in vals:
+        run = run + 1 if v < limit else 0
+        longest = max(longest, run)
+    return round(longest / 10, 1)
+
+
 def work_from_sim(path):
     """CPU and GPU work per frame from iRacing's own counters (sampled 10 times a second). They are the share
     of the frame each one is busy, so they still show a setting's cost when the VR headset caps the frame rate.

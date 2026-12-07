@@ -35,18 +35,27 @@ def main(argv):
     if sweep_kind or resume_id:
         from . import launcher, sweep
         press = (lambda f: False) if "--no-autolaunch" in a else launcher.press_launch
+
+        def ask(msg):
+            try:
+                return input(msg + " [y/N] ").strip().lower().startswith("y")
+            except EOFError:
+                return False
         msg = engine.restore_pending()
         if msg:
             print(msg)
         try:
             if resume_id:
-                s = sweep.Sweep.resume(resume_id, status=say, launcher=press)
+                s = sweep.Sweep.resume(resume_id, status=say, launcher=press, confirm=ask)
             else:
-                s = sweep.Sweep(sweep_kind, scene, goal, status=say, launcher=press)
+                s = sweep.Sweep(sweep_kind, scene, goal, status=say, launcher=press, confirm=ask)
             print(f"Sweep {s.id}")
             print(s.run())
         except (sweep.SweepError, ValueError) as e:
             print(e)
+            return 1
+        except engine.Cancelled:
+            print(f"Stopped. Your own settings are back; carry on with: python -m irbench --resume {s.id}")
             return 1
         return 0
     settings = presets.load(preset)["settings"]

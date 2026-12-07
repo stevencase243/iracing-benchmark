@@ -30,9 +30,10 @@ def cost_of(changes):
 class Fake:
     """Stands in for engine.Run: work = 10 ms + cost_of(changes); `script(n, variant)` may raise."""
 
-    def __init__(self, script=None):
+    def __init__(self, script=None, rates=None):
         self.calls, self.restored, self.more = [], [], []
         self.script = script or (lambda n, v: None)
+        self.rates = rates or (lambda n, v: [90.0] * 400)       # iRacing's FrameRate, 10 samples a second
 
     def __call__(self, settings, **kw):
         fake = self
@@ -58,6 +59,11 @@ class Fake:
                     fake.more.append((v["changes"], more))
                     if more:
                         passes.append(dict(p))
+                with open(self.work / "pass1_sim.csv", "w", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    w.writerow(["qpc", "SessionTime", "FrameRate"])
+                    for i, r in enumerate(fake.rates(len(fake.calls), v)):
+                        w.writerow([i, i / 10, r])
                 with open(self.work / "pass1_apps.csv", "w", newline="", encoding="utf-8") as f:
                     w = csv.writer(f)
                     w.writerow(["time", "process", "cpu_pct", "ram_mb", "gpu_pct", "vram_mb"])
@@ -191,3 +197,35 @@ def test_results_not_combined_when_settings_changed_between_sweeps(vr_ini):
     rest.id = "2026-01-01_120000_remaining"
     prof = json.loads(rest.run().read_text())
     assert "MaxCarsToDraw" not in prof["costs"] and not prof.get("merged_from")
+
+
+ASLEEP = [10.0] * 150 + [90.0] * 250
+
+
+def test_headset_asleep_asks_then_reruns_the_test(vr_ini):
+    fake, asked = Fake(rates=lambda n, v: ASLEEP if n == 3 else [90.0] * 400), []
+    s = make(fake)
+    s.confirm = lambda msg: asked.append(msg) or True
+    prof = json.loads(s.run().read_text())
+    assert len(asked) == 1 and "headset" in asked[0] and "15" in asked[0]
+    third = fake.calls[2]["variant"]
+    assert fake.calls[3]["variant"]["id"] == third["id"]              # the same test ran again
+    assert prof["costs"]["MaxCarsToDraw"]["64"]["d_work_ms"] == pytest.approx(3.0)
+    assert s.consecutive_failures == 0
+
+
+def test_headset_asleep_and_no_stops_the_sweep_for_resume(vr_ini):
+    fake = Fake(rates=lambda n, v: ASLEEP if n == 3 else [90.0] * 400)
+    s = make(fake)
+    s.confirm = lambda msg: False
+    with pytest.raises(engine.Cancelled):
+        s.run()
+    third = fake.calls[2]["variant"]["id"]
+    assert third not in s.planner.results                              # not recorded: Resume runs it again
+    assert sw.Sweep.unfinished() == [s.id]
+
+
+def test_a_steady_pass_never_asks(vr_ini):
+    s = make(Fake())
+    s.confirm = lambda msg: pytest.fail("asked about the headset on a steady pass")
+    s.run()
