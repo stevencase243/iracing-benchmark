@@ -44,7 +44,8 @@ Launch the replay in iRacing, pick the camera car and pause at the start point, 
 Every run also saves a zip next to its result in `%LOCALAPPDATA%\irbench\results` (button: **Results and analysis files**). It holds every raw log (each frame's timing, iRacing's own telemetry, per-core CPU, GPU clocks/power/temperature, every process's CPU and memory), a fuller PC description (services, startup apps, USB devices, monitors, disks and more), both settings files, and `ANALYSIS_GUIDE.md`. That guide explains every file and what to look for, and ends with a prompt to paste. Give the zip to an AI assistant and it can work out what's limiting your fps. The zip stays on your PC; only `result.json`'s summary goes to the leaderboard.
 
 ## Working on the code
-- Python 3.12+ on Windows: `pip install customtkinter pillow pyinstaller`, then `python -m irbench` opens the window from source.
+- Python 3.12+ on Windows: `pip install -r requirements-dev.txt` (customtkinter, pillow, pyinstaller, comtypes, pytest), then `python -m irbench` opens the window from source.
+- Tests: `python -m pytest` from the repository folder (no iRacing needed).
 - The benchmark replays aren't in this repository (they're 200-300 MB each). Put the `.rpy` files in `replays/` from the shared Drive folder or a release package before running `build.sh`.
 - `leaderboard/` is the Google Apps Script web app (Code.gs, Index.html). See `leaderboard/SETUP.md`. Deploying needs access to the leaderboard's Apps Script project.
 - Third-party parts: PresentMon (MIT, Intel/GameTechDev), PawnIO.Modules (LGPL, see `irbench/assets/PawnIO.Modules-COPYING.txt`), the Daytona track map from Wikimedia Commons (public domain).
