@@ -12,6 +12,8 @@ def tmp_appdata(monkeypatch, tmp_path):
     monkeypatch.setattr(engine, "BACKUPS", app / "backups")
     monkeypatch.setattr(engine, "RESULTS", app / "results")
     monkeypatch.setattr(engine, "MARKER", app / "restore_pending.json")
+    monkeypatch.setattr(engine, "LAST_RUN", app / "last_run_settings.json")
+    monkeypatch.setattr(engine, "LAST_CHANGE", app / "last_settings_change.json")
     try:
         from irbench import sweep
         monkeypatch.setattr(sweep, "SWEEPS", app / "sweeps")

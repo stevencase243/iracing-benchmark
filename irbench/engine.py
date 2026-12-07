@@ -792,7 +792,7 @@ def change_own(changes, ini_path=None):
     ini_path = Path(ini_path or default_path())
     if sim_running():
         raise BenchError("Close the iRacing sim first. It saves its own settings when it closes and would undo this.")
-    if MARKER.exists():
+    if MARKER.exists() or unrestored():
         raise BenchError("A benchmark test hasn't finished putting your settings back yet.")
     keep_originals(ini_path)
     backup = BACKUPS / f"before_change_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
@@ -810,6 +810,8 @@ def change_own(changes, ini_path=None):
     LAST_CHANGE.write_text(json.dumps({"ini": str(ini_path), "backup": str(backup),
                                        "changes": {k: str(v) for k, v in changes.items()},
                                        "time": f"{datetime.now():%Y-%m-%d %H:%M}"}))
+    # these are now the person's own choice, even where they match the last test's settings
+    LAST_RUN.unlink(missing_ok=True)
     return backup
 
 
