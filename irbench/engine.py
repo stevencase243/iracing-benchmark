@@ -413,7 +413,13 @@ def restore_pending():
 
 class Run:
     def __init__(self, settings, passes=3, seconds=45, warmup=30, nickname="", ini_path=None, status=print,
-                 test_mode="standard", scene=None, scene_list=None, base=None):
+                 test_mode="standard", scene=None, scene_list=None, base=None, launcher=None, sampler=None,
+                 tags=None, more_if=None):
+        self.launcher = launcher    # launcher(replay_file) -> True once it pressed Launch in the iRacing app
+        self.sampler = sampler      # per-app sampler: start(stem) -> handle, stop(handle)
+        self.tags = dict(tags or {})        # extra keys saved in the result (a sweep's id and variant)
+        self.more_if = more_if      # more_if(pass_result) -> True to measure one more pass in the same launch
+        self.max_passes = max(passes, 2)
         self.settings = {k: str(v) for k, v in settings.items()}
         self.base = base            # {"key", "name", "changed"}: the preset or own settings the run started from
         # "mine" or one of STANDARDS (plain "standard" = the 1080p standard)
@@ -522,20 +528,46 @@ class Run:
                 self.say("Starting the iRacing app for you...")
         except OSError:
             pass
-        if self.vr:
-            self.say(f"Open iRacing, go to Replays and click Launch on {name}, then pick VR (OpenXR) if it asks. "
-                     "Put your headset on; I'll take over once it has loaded.", waiting=True, scene=self.scene["title"],
-                     vr=True)
-        else:
-            self.say(f"Open iRacing, go to Replays and click Launch on {name}. Check iRacing's display mode (top "
-                     "right of the iRacing app) is on Monitor, not VR. I'll take over once it has loaded.",
-                     waiting=True, scene=self.scene["title"])
+        def prompt():
+            if self.vr:
+                self.say(f"Open iRacing, go to Replays and click Launch on {name}, then pick VR (OpenXR) if it asks. "
+                         "Put your headset on; I'll take over once it has loaded.", waiting=True,
+                         scene=self.scene["title"], vr=True)
+            else:
+                self.say(f"Open iRacing, go to Replays and click Launch on {name}. Check iRacing's display mode (top "
+                         "right of the iRacing app) is on Monitor, not VR. I'll take over once it has loaded.",
+                         waiting=True, scene=self.scene["title"])
+
+        def launch():
+            try:
+                return bool(self.launcher(self.scene["file"]))
+            except Exception as e:      # anything wrong with UI Automation: the person clicks instead
+                self.say(f"Couldn't press Launch for you ({e}).")
+                return False
+
+        auto, tries = self.launcher is not None, 0
+        if auto:
+            self.say(f"Launching {name} in the iRacing app for you...", waiting=True, scene=self.scene["title"],
+                     vr=self.vr)
+            tries, t_launch = 1, time.time()
+            auto = launch()
+        if not auto:
+            prompt()
         t0 = time.time()
         loading = False
         while True:
             self.check()
             if time.time() - t0 > 20 * 60:
                 raise BenchError("The replay wasn't opened within 20 minutes.")
+            if auto and not loading and not sim_running() and time.time() - t_launch > 45:
+                # Launch was pressed but the sim never started: press it once more, then hand over to the person
+                auto = False
+                if tries < 2:
+                    self.say("The sim didn't start; pressing Launch again...")
+                    tries, t_launch = 2, time.time()
+                    auto = launch()
+                if not auto:
+                    prompt()
             if not loading and sim_running():          # the sim starts as soon as Launch is clicked
                 loading = True
                 self.say("Replay is loading in iRacing. Hands off from here.", loading=True)
@@ -547,6 +579,10 @@ class Run:
             if info and irsdk.player(info)[1] is not None and irsdk.cockpit_group(info) is not None                     and sim_running() and irsdk.live():          # ignore leftover data from a closed sim
                 break
             time.sleep(1)
+        if self.vr and sim_in_vr() is False:
+            # iRacing set to Monitor reads rendererDX11Monitor.ini, not the VR settings this test wrote
+            raise BenchError("iRacing started without VR, so it ignores the VR settings this test wrote. In the "
+                             "iRacing app, set the display mode (top right) to VR (OpenXR), then run the test again.")
         got = {"track": irsdk.info_value(info, "TrackDisplayName"), "time_of_day": irsdk.info_value(info, "TimeOfDay"),
                "precipitation": irsdk.info_value(info, "TrackPrecipitation"), "car_number": irsdk.player(info)[1]}
         hit = scenes.match([self.scene], got) or scenes.match(self.scene_list, got)
@@ -619,6 +655,7 @@ class Run:
         self.to_start()
         stem = self.work / f"pass{i}"
         mon = sysmon.start(stem)
+        apps = self.sampler.start(stem) if self.sampler else None
         pm = subprocess.Popen([str(PRESENTMON), "--process_name", SIM, "--output_file", f"{stem}.csv",
                                "--qpc_time", "--no_console_stats", "--stop_existing_session", "--timed", "600",
                                "--terminate_after_timed"],
@@ -635,6 +672,8 @@ class Run:
             except subprocess.TimeoutExpired:
                 pm.kill()
             sysmon.stop(mon)
+            if self.sampler:
+                self.sampler.stop(apps)
         after = sysinfo.process_cpu()
         sysinfo.write_process_table(before_full, sysinfo.process_snapshot(), self.seconds + 2,
                                     os.cpu_count() or 1, f"{stem}_processes.csv")
@@ -692,6 +731,10 @@ class Run:
                 self.say(f"Measured pass {i} of {self.passes} ({self.seconds} s)...", step=f"pass{i}")
                 passes.append(self.measured_pass(i))
                 self.say(f"Pass {i}: {passes[-1]['avg_fps']:.1f} fps avg, {passes[-1]['low1_fps']:.1f} 1% low")
+            while self.more_if and len(passes) < self.max_passes and self.more_if(passes[-1]):
+                i = len(passes) + 1
+                self.say(f"Extra pass {i} ({self.seconds} s), as the last one was noisy...", step=f"pass{i}")
+                passes.append(self.measured_pass(i))
         finally:
             self.restore()
         def med(k):
@@ -719,6 +762,7 @@ class Run:
             "iracing": {"version": system.get("iracing_version"), "cars_in_replay": self.cars},
             "run": {"passes": self.passes, "seconds": self.seconds, "warmup": self.warmup},
         }
+        result.update(self.tags)
         try:
             result["timeline"] = timeline.build(self.work, passes)
         except Exception as e:      # the chart is extra; never lose the result over it
