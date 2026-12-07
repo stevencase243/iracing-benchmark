@@ -67,7 +67,10 @@ prompt like the one at the end, or read it yourself.
 7. **Measured setting costs on the reference PC (fps change from ~44 fps, night rain):** night shadow maps
    -6.8; 30 cars drawn instead of 20 -2.4; objects High -2.0, Medium -0.5; grandstands High -1.2; car
    detail High -1.2; event detail Medium -0.9; crowd High, HQ trees, shader High, SSAO, headlights: ~0.
-   Each mirror car costs too (8 mirror cars ~-1.7 vs fewer).
+   Each mirror car costs too (8 mirror cars ~-1.7 vs fewer). Later sweep (~53 fps, night dry): 3 cockpit
+   mirrors instead of 1 -8.5; 16 mirror cars instead of 8 -3.0; particles High -2.6; reflections High vs
+   Low -1.9; depth of field -1.5; shadow detail -1.3; heat haze -1.0; mirror detail -0.8; HDR, tyre marks,
+   virtual mirror, headlights in mirrors, MSAA 4x vs 2x: under 1.
 8. **Windows checks that helped little on the reference PC:** Memory Integrity, Game Mode, core pinning
    and priority changed fps by under 1. Still worth checking: power plan, background recording (Game
    DVR), Defender scanning iRacing's folders, startup apps.

@@ -28,31 +28,35 @@ TABLE = {
     "ShaderQuality": {"0": (0, 0), "1": (0.2, 0.2), "2": (0.22, 0.46), "3": (0.3, 1.0)},
     "SSAO": {"0": (0, 0), "1": (0.13, 0.61)},
     "TwoPassTrees": {"0": (0, 0), "1": (0, 0.02)},
+    # measured 7 Dec 2026 on the reference PC (own triples, night dry, 2 paired runs each): fps change turned
+    # into main-thread ms (the run was CPU limited), GPU ms from PresentMon
+    "ShadowDetail": {"0": (0, 0), "1": (0.45, 0)},
+    "SSRLevel": {"0": (0, 0), "1": (0, 3.45), "2": (0.68, 4.95)},
+    "ParticleDetail": {"0": (0, 0), "1": (0.45, 0.02), "2": (0.94, 0.03)},
+    "VirtualMirrors": {"0": (0, 0), "1": (0.05, 0)},
+    "MirrorDetail": {"0": (0, 0), "1": (0.27, 0.38)},
+    "HeadlightsInMirrors": {"0": (0, 0), "1": (0.07, 0)},
+    "HeatHaze": {"0": (0, 0), "1": (0.34, 0.56)},
+    "EnableHDR": {"0": (0, 0), "1": (0.2, 1.03)},
+    "DepthOfField": {"0": (0, 0), "1": (0.55, 0.87)},
+    "EnableTireMarks": {"0": (0, 0), "1": (0.01, 0.25)},
     # rough
     "DynamicShadowMaps": {"0": (0, 0), "1": (1.5, 1.5)},
-    "ShadowDetail": {"0": (0, 0), "1": (0.5, 0.5)},
-    "SSRLevel": {"0": (0, 0), "1": (0.1, 0.9), "2": (0.1, 2.5)},
-    "ParticleDetail": {"0": (0, 0), "1": (0.1, 0.3), "2": (0.2, 0.7)},
-    "VirtualMirrors": {"0": (0, 0), "1": (1.0, 0.8)},
-    "MirrorDetail": {"0": (0, 0), "1": (0.4, 0.3)},
-    "HeadlightsInMirrors": {"0": (0, 0), "1": (0.2, 0.2)},
-    "HeatHaze": {"0": (0, 0), "1": (0, 0.4)},
-    "EnableHDR": {"0": (0, 0), "1": (0, 0.5)},
-    "DepthOfField": {"0": (0, 0), "1": (0, 0.4)},
     "SteeringWheel": {"0": (0, 0), "1": (0.05, 0.05), "2": (0.05, 0.05), "3": (0.05, 0.05)},
     "DriverHands": {"0": (0, 0), "1": (0.1, 0.05)},
-    "EnableTireMarks": {"0": (0, 0), "1": (0.1, 0.1)},
 }
 # per unit (cpu ms, gpu ms) for sliders
 LINEAR = {
     "MaxCarsToDraw": (0.12, 0.03),
-    "MaxCarsToDrawInMirrors": (0.04, 0.01),
-    "MaxCockpitMirrors": (0.8, 0.6),
+    "MaxCarsToDrawInMirrors": (0.14, 0.02),        # measured with 3 cockpit mirrors
+    "MaxCockpitMirrors": (1.29, 1.0),              # measured: 3 mirrors to 1 gained 8.5 fps
     "MaxPitObjsToDraw": (0.01, 0.0),
 }
 MEASURED = {"CarDetail", "ObjectDetail", "GrandstandDetail", "WeekendDetail", "CrowdDetail", "PitObjectDetail",
             "FoliageDetail", "DNSMEnable", "HeadlightLevel", "ShaderQuality", "SSAO", "TwoPassTrees",
-            "MaxCarsToDraw"}
+            "MaxCarsToDraw", "ShadowDetail", "SSRLevel", "ParticleDetail", "VirtualMirrors", "MirrorDetail",
+            "HeadlightsInMirrors", "HeatHaze", "EnableHDR", "DepthOfField", "EnableTireMarks", "MaxCockpitMirrors",
+            "MaxCarsToDrawInMirrors"}
 # anti-aliasing: share of GPU time
 AA = {("0", None): 0, ("2", None): 0.02, ("3", None): 0.04, ("1", "2"): 0.10, ("1", "4"): 0.22, ("1", "8"): 0.45}
 NIGHT_OFF = {"DynamicShadowMaps"}       # day-only effects cost nothing at night
