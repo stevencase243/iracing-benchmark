@@ -1,12 +1,21 @@
 """Command line: python -m irbench [--preset low|medium|high|highest] [--set Key=Value ...] [--passes 3]
-[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--autolaunch]   (no arguments: open the window)
+[--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine|vr] [--no-autolaunch]   (no arguments: open the window)
 
 Sweep (VR): python -m irbench --sweep calibration|remaining|full [--goal 90] [--scene ID] [--no-autolaunch]
             python -m irbench --resume SWEEP_ID [--no-autolaunch]
---autolaunch presses Launch on the replay in the iRacing app for you (on by default for sweeps);
---no-autolaunch leaves it to you."""
+Every run presses Launch on the replay in the iRacing app for you (UI Automation); --no-autolaunch leaves it
+to you. (--autolaunch, from before this was the default, is still accepted.)"""
 import json
 import sys
+
+
+def pick_launcher(a):
+    """What presses Launch on the replay: the iRacing app's Launch link, unless --no-autolaunch (None: the run
+    asks the person to click it)."""
+    if "--no-autolaunch" in a:
+        return None
+    from . import launcher
+    return launcher.press_launch
 
 from . import engine, presets, scenes
 
@@ -34,7 +43,7 @@ def main(argv):
     sweep_kind, resume_id, goal = opt("--sweep"), opt("--resume"), float(opt("--goal", 90))
     if sweep_kind or resume_id:
         from . import launcher, sweep
-        press = (lambda f: False) if "--no-autolaunch" in a else launcher.press_launch
+        press = pick_launcher(a)
 
         def ask(msg):
             try:
@@ -65,10 +74,7 @@ def main(argv):
     msg = engine.restore_pending()
     if msg:
         print(msg)
-    press = None
-    if "--autolaunch" in a:       # presses Launch on the replay's row in the iRacing app (UI Automation)
-        from . import launcher
-        press = launcher.press_launch
+    press = pick_launcher(a)
     run = engine.Run(settings, passes, seconds, warmup, nick, status=say, test_mode=screen, scene=scene,
                      scene_list=scene_list, launcher=press)
     res = run.run()

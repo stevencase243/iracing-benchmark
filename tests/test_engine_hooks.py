@@ -181,3 +181,13 @@ def test_more_if_false_keeps_one_pass(world, monkeypatch, tmp_appdata):
     run = make_run(world, msgs, passes=1, more_if=lambda p: False)
     _stub_steps(monkeypatch, run, [PASS, PASS])
     assert len(run.run()["passes"]) == 1
+
+
+def test_monitor_test_started_in_vr_raises_display_mode_error(world, monkeypatch):
+    # auto-launch skips the "check the display mode is Monitor" message, so this check is what catches it
+    msgs = []
+    monkeypatch.setattr(engine, "sim_in_vr", lambda: True)
+    world.sim.delay = 0
+    world.sim.launch()
+    with pytest.raises(engine.BenchError, match="Monitor"):
+        make_run(world, msgs, vr=False).wait_for_replay()

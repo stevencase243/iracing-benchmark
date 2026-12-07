@@ -1180,8 +1180,8 @@ class App(ctk.CTk):
         key = self.MODES[label]
         if key == "vr":
             rt = engine.vr_runtime()
-            note = ("In your headset, with your own VR resolution" + (f" ({rt})" if rt else "") + ". Launch the replay "
-                    "in VR when asked. Listed on the leaderboard under VR.")
+            note = ("In your headset, with your own VR resolution" + (f" ({rt})" if rt else "") + ". The replay is "
+                    "launched for you; put your headset on. Listed on the leaderboard under VR.")
             if not engine.vr_ini_path().exists():
                 note = "Run iRacing in VR once first (pick OpenXR), so it has its VR settings file."
         elif key == "mine":
@@ -1387,6 +1387,7 @@ class App(ctk.CTk):
 
     # ---------- run ----------
     STAGES = [("Collecting PC info", .03, "Getting ready..."), ("settings applied", .06, None),
+              ("Launching", .08, "Pressing Launch on the benchmark replay in the iRacing app for you..."),
               ("Open iRacing", .08, "Waiting for you: in iRacing, go to Replays and click Launch on the benchmark replay."),
               ("Replay is loading", .12, "Replay is loading in iRacing. Hands off from here."),
               ("replay loaded", .2, "Replay loaded. Taking over..."), ("Warm-up", .25, "Warm-up pass (30 s)"),
@@ -1507,7 +1508,7 @@ class App(ctk.CTk):
         self.save_account()
         self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
                                   test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
-                                  scene_list=self.scenes, **getattr(self, "run_overrides", {}),
+                                  scene_list=self.scenes, **run_kwargs(getattr(self, "run_overrides", {})),
                                   base={"key": self.base["key"], "name": self.base["name"], "changed": self.n_changed()})
         if self.overlay_var.get():
             if self.overlay and self.overlay.winfo_exists():
@@ -1961,6 +1962,13 @@ def reco_source(profile):
     d = inspect.signature(engine.Run).parameters
     return {"ini_path": engine.default_path(), "test_mode": "mine", "passes": d["passes"].default,
             "seconds": d["seconds"].default, "warmup": d["warmup"].default, "measured": False}
+
+
+def run_kwargs(overrides):
+    """Extra engine.Run arguments for a run from the window: Launch on the replay is pressed in the iRacing app
+    for the person (as in a sweep), unless the overrides say otherwise."""
+    from . import launcher
+    return {"launcher": launcher.press_launch, **overrides}
 
 
 def display_file(mode):
