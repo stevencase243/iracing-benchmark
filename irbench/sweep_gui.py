@@ -1,4 +1,5 @@
-"""The Sweep page: run a common, remaining or full settings sweep in VR and show what each setting costs on this PC.
+"""The Sweep page: run a common, remaining or full settings sweep in any display mode (VR, a standard screen
+test, or the person's own screens) and show what each setting costs on this PC.
 
 The pure helpers at the top (cost_rows, eta_seconds) are what the page shows; SweepPage is the window part.
 The sweep runs on a worker thread; its messages come back through a queue the page polls with after()."""
@@ -18,6 +19,28 @@ CHECKLIST = ["Headset at 120 Hz (Virtual Desktop streaming settings)",
              "Headset sleep off, so it doesn't sleep between tests",
              "iRacing display mode VR (OpenXR), top right of the iRacing app",
              "iRacing app open and signed in"]
+MONITOR_CHECKLIST = ["iRacing display mode Monitor, top right of the iRacing app",
+                     "iRacing app open and signed in",
+                     "Other heavy programs closed (games, video, browser tabs playing video)",
+                     "Leave the PC alone while it runs: tests take over the screen"]
+
+
+def checklist(mode):
+    """What to check before a sweep in this display mode."""
+    return CHECKLIST if mode == "vr" else MONITOR_CHECKLIST
+
+
+def mode_label(mode):
+    from . import sweep
+    return sweep.mode_label(mode)
+
+
+def where_measured(profile):
+    """How a sweep's tests ran: in VR at the headset's rate, or on screens with the frame rate uncapped."""
+    mode = profile.get("mode", "vr")
+    if mode == "vr":
+        return f"VR at {profile.get('refresh_hz') or 120} Hz."
+    return f"{mode_label(mode)}, frame rate uncapped."
 SWEEP_KINDS = [("calibration", "Common settings (about 1.5 h)"),
                ("remaining", "Remaining settings (about 1–2 h)"),
                ("full", "Full sweep: both (about 3 h)")]
@@ -59,7 +82,7 @@ def profile_label(profile, scene_titles):
         o_when, o_kind = _when_and_kind(other)
         what += f" + {KIND_NAMES.get(o_kind, 'sweep').split()[0].lower()} from {o_when}"
     scene = profile.get("scene") or ""
-    return f"{when} · {what} · {scene_titles.get(scene, scene)}"
+    return f"{when} · {what} · {scene_titles.get(scene, scene)} · {mode_label(profile.get('mode'))}"
 
 
 def default_scene_title(scenes, newest_profile):
@@ -133,7 +156,7 @@ def _level_order(key, level):
 
 def cost_rows(profile):
     """One row per setting and level: friendly names, CPU / GPU ms per frame against the baseline, the fps
-    change that frame work means (measured fps is capped by the headset), VRAM, and how it was found."""
+    change that frame work means (in VR the measured fps is capped by the headset), VRAM, and how it was found."""
     w0 = (profile.get("baseline") or {}).get("work_ms") or 0
     order = list(options.OPTIONS)
     rows = []
@@ -188,7 +211,7 @@ class SweepPage:
         left.grid(row=0, column=0, sticky="nsw", padx=(0, 18))
         left.grid_propagate(False)
         pad = dict(padx=18, anchor="w")
-        ctk.CTkLabel(left, text="Settings sweep (VR)", font=G.font(20, "bold"), text_color=G.TEXT).pack(
+        ctk.CTkLabel(left, text="Settings sweep", font=G.font(20, "bold"), text_color=G.TEXT).pack(
             pady=(18, 2), **pad)
         ctk.CTkLabel(left, text="Measures what each graphics setting costs on your PC, in milliseconds of CPU and "
                      "GPU work per frame, by running the benchmark replay with one change at a time.",
@@ -217,11 +240,23 @@ class SweepPage:
                                             text_color=G.TEXT, width=320)
         self.scene_menu.set(default)
         self.scene_menu.pack(pady=(12, 0), **pad)
+        ctk.CTkLabel(left, text="Display mode", font=G.font(12, "bold"), text_color=G.TEXT).pack(
+            pady=(12, 0), **pad)
+        labels = list(self.app.MODES)
+        home = self.app.mode_menu.get() if getattr(self.app, "mode_menu", None) else ""
+        self.mode_pick = ctk.CTkOptionMenu(left, values=labels, fg_color=G.CARD2, button_color=G.LINE,
+                                           text_color=G.TEXT, width=320, dynamic_resizing=False,
+                                           command=lambda _l: self.show_checklist())
+        self.mode_pick.set(home if home in labels else labels[0])
+        self.mode_pick.pack(pady=(4, 0), **pad)
+        ctk.CTkLabel(left, text="Every test runs in this mode, from your own settings for it (VR file in VR, "
+                     "else the monitor one). Results are kept per mode.", font=G.font(11), text_color=G.DIM,
+                     wraplength=320, justify="left").pack(**pad)
         ctk.CTkLabel(left, text="BEFORE YOU START", font=G.font(11, "bold"), text_color=G.DIM).pack(
             pady=(16, 2), **pad)
-        for line in CHECKLIST:
-            ctk.CTkLabel(left, text="•  " + line, font=G.font(12), text_color=G.MUTED, wraplength=320,
-                         justify="left").pack(**pad)
+        self.check_box = ctk.CTkFrame(left, fg_color="transparent")
+        self.check_box.pack(fill="x")
+        self.show_checklist()
         bt = ctk.CTkFrame(left, fg_color="transparent")
         bt.pack(fill="x", pady=(16, 0), padx=18)
         self.start_btn = ctk.CTkButton(bt, text="▶  Start sweep", height=38, font=G.font(14, "bold"),
@@ -238,6 +273,17 @@ class SweepPage:
 
         self.right = ctk.CTkScrollableFrame(m, fg_color=G.CARD, corner_radius=14)
         self.right.grid(row=0, column=1, sticky="nsew")
+
+    def mode(self):
+        """The display mode picked for the sweep ("vr", "mine" or a standard screen test's key)."""
+        return self.app.MODES.get(self.mode_pick.get(), "vr")
+
+    def show_checklist(self):
+        for w in self.check_box.winfo_children():
+            w.destroy()
+        for line in checklist(self.mode()):
+            self.ctk.CTkLabel(self.check_box, text="•  " + line, font=self.G.font(12), text_color=self.G.MUTED,
+                              wraplength=320, justify="left").pack(padx=18, anchor="w")
 
     # ---------- results ----------
     def refresh(self):
@@ -289,8 +335,8 @@ class SweepPage:
                      text_color=G.TEXT).pack(pady=(14, 0), **pad)
         ctk.CTkLabel(self.right, text=(f"Your settings: CPU {b.get('cpu_ms') or 0:.2f} ms, GPU "
                                        f"{b.get('gpu_ms') or 0:.2f} ms per frame (work {b.get('work_ms') or 0:.2f} "
-                                       f"ms, worst 1% {b.get('work_p99_ms') or 0:.2f} ms) at "
-                                       f"{profile.get('refresh_hz', 120)} Hz."), font=G.font(12),
+                                       f"ms, worst 1% {b.get('work_p99_ms') or 0:.2f} ms), "
+                                       + where_measured(profile)), font=G.font(12),
                      text_color=G.MUTED, wraplength=640, justify="left").pack(**pad)
         runs = profile.get("baseline_runs") or []
         if len(runs) >= 2:
@@ -438,8 +484,9 @@ class SweepPage:
             messagebox.showinfo("FPS goal", "Type the fps you'd like, e.g. 90.")
             return
         scenario = next(k for k, label in SWEEP_KINDS if label == self.kind_menu.get())
-        self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, status=self.q.put, stop_flag=flag,
-                                          confirm=self.ask_headset))
+        mode = self.mode()
+        self._go(lambda flag: sweep.Sweep(scenario, self._scene(), goal, mode=mode, status=self.q.put,
+                                          stop_flag=flag, confirm=self.ask_headset if mode == "vr" else None))
 
     def resume(self):
         from . import sweep

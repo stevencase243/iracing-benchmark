@@ -239,3 +239,84 @@ def test_settings_changed_between_tests_stops_the_sweep(vr_ini):
     with pytest.raises(sw.SweepError, match="changed since this sweep started"):
         make(fake).run()
     assert len(fake.calls) == 2
+
+
+# ---------- any display mode, not just VR ----------
+MON_INI = INI.replace("MaxCarsToDraw=20 ", "MaxCarsToDraw=40 ")
+
+
+@pytest.fixture
+def monitor_ini(vr_ini, tmp_path, monkeypatch):
+    p = tmp_path / "rendererDX11Monitor.ini"
+    p.write_text(MON_INI)
+    monkeypatch.setattr(engine, "default_path", lambda: p)
+    monkeypatch.setattr(engine, "standard_fits", lambda key: True)      # not this PC's real screens
+    return p
+
+
+@pytest.mark.parametrize("mode", ["1080p", "triples-1440p", "mine"])
+def test_a_monitor_sweep_tests_that_screen_from_the_monitor_settings(monitor_ini, mode):
+    fake = Fake()
+    out = make(fake, mode=mode).run()
+    assert {c["test_mode"] for c in fake.calls} == {mode}
+    assert fake.calls[0]["settings"]["MaxCarsToDraw"] == "40"                # the monitor file, not the VR one
+    prof = json.loads(out.read_text())
+    assert prof["mode"] == mode and prof["refresh_hz"] is None              # no headset capping the frame rate
+
+
+def test_a_vr_sweep_says_so_in_its_profile(vr_ini):
+    prof = json.loads(make(Fake()).run().read_text())
+    assert prof["mode"] == "vr" and prof["refresh_hz"] == 120
+
+
+def test_a_monitor_sweep_never_asks_about_a_headset(monitor_ini):
+    asked = []
+    fake = Fake(rates=lambda n, v: [90.0] * 100 + [5.0] * 50 + [90.0] * 250)
+    make(fake, mode="1080p", confirm=lambda m: asked.append(m) or True).run()
+    assert asked == []
+
+
+def test_a_monitor_sweep_resumes_in_its_mode(monitor_ini):
+    fake = Fake(lambda n, v: (_ for _ in ()).throw(engine.Cancelled()) if n == 2 else None)
+    s = make(fake, mode="1440p")
+    with pytest.raises(engine.Cancelled):
+        s.run()
+    fake2 = Fake()
+    sw.Sweep.resume(s.id, status=lambda *a, **k: None, run_factory=fake2, launcher=None, sampler=None).run()
+    assert {c["test_mode"] for c in fake2.calls} == {"1440p"}
+
+
+def test_a_monitor_sweep_watches_the_monitor_settings(monitor_ini):
+    def script(n, v):
+        if n == 2:
+            monitor_ini.write_text(MON_INI.replace("SSAO=1", "SSAO=0"))
+    with pytest.raises(sw.SweepError, match="monitor settings changed"):
+        make(Fake(script), mode="1080p").run()
+
+
+def test_wrong_display_mode_message_names_monitor(monitor_ini):
+    def script(n, v):
+        if n == 1:
+            raise engine.BenchError("iRacing started in VR ... set the display mode (top right) to Monitor")
+    with pytest.raises(sw.SweepError, match="to Monitor"):
+        make(Fake(script), mode="1080p").run()
+
+
+def test_results_not_combined_across_display_modes(monitor_ini):
+    make(Fake(), mode="1080p").run()
+    monitor_ini.write_text(INI)                                               # same settings as the VR file
+    s = sw.Sweep("remaining", SCENE, 90, mode="1440p", status=lambda *a, **k: None, run_factory=Fake(),
+                 launcher=None, sampler=None)
+    prof = json.loads(s.run().read_text())
+    assert "merged_from" not in prof
+
+
+def test_unknown_mode_is_refused(vr_ini):
+    with pytest.raises(ValueError):
+        make(Fake(), mode="8k")
+
+
+def test_a_standard_test_that_doesnt_fit_the_screens_is_refused(monitor_ini, monkeypatch):
+    monkeypatch.setattr(engine, "standard_fits", lambda key: key != "triples-1440p")
+    with pytest.raises(sw.SweepError, match="doesn't fit"):
+        make(Fake(), mode="triples-1440p")

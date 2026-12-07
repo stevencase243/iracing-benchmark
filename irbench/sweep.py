@@ -1,6 +1,8 @@
-"""Run a settings sweep: one replay test per variant the planner picks, in VR at the headset's 120 Hz.
+"""Run a settings sweep: one replay test per variant the planner picks, in one display mode: VR (at the
+headset's 120 Hz), a standard screen test (1080p, 1440p, ultrawide, triples) or the person's own screens.
 
-Every test starts from the person's own VR settings plus the neutral ones (dynamic detail, the frame limiter
+Every test starts from the person's own settings for that display mode (the VR file in VR, else the monitor
+file) plus the neutral ones (dynamic detail, the frame limiter
 and V-Sync off, so no cost is hidden), changes only what the variant says, and puts the person's settings back
 when it ends (engine.Run does that, also when it fails or is stopped). Progress is saved after every test in
 <sweep>/state.json, so Stop and Resume pick up at the test that was running; the result is
@@ -20,11 +22,47 @@ from .sweep_plan import Planner
 SWEEPS = engine.APPDATA / "sweeps"
 REFRESH_HZ = 120
 
-DISPLAY_MODE_MSG = "Set iRacing's display mode (top right of the iRacing app) to VR (OpenXR), then press Resume."
-FAILURES_MSG = ("Three tests in a row failed. Check the headset is awake (sleep timer off) and the iRacing app is "
-                "signed in, then press Resume.")
-CHANGED_MSG = ("Your iRacing VR settings changed since this sweep started. Start a new sweep to measure from your "
-               "current settings.")
+MODES = ("vr", "mine") + tuple(engine.STANDARDS)
+
+
+def check_mode(mode):
+    if mode not in MODES:
+        raise ValueError(f"Unknown display mode {mode!r}: pick one of {', '.join(MODES)}")
+    return mode
+
+
+def mode_file(mode):
+    """The settings file a sweep in this display mode reads and tests: the VR one in VR, else the monitor one."""
+    return engine.vr_ini_path() if mode == "vr" else engine.default_path()
+
+
+def mode_label(mode):
+    """The display mode as the person knows it (older profiles have none: those were all VR)."""
+    mode = mode or "vr"
+    if mode == "vr":
+        return "VR"
+    if mode == "mine":
+        return "My own screens"
+    return engine.STANDARDS.get(mode, (mode,))[0]
+
+
+def display_mode_msg(mode):
+    want = "VR (OpenXR)" if mode == "vr" else "Monitor"
+    return f"Set iRacing's display mode (top right of the iRacing app) to {want}, then press Resume."
+
+
+def failures_msg(mode):
+    check = "the headset is awake (sleep timer off)" if mode == "vr" else "the replay loads in iRacing"
+    return f"Three tests in a row failed. Check {check} and the iRacing app is signed in, then press Resume."
+
+
+def changed_msg(mode):
+    which = "VR" if mode == "vr" else "monitor"
+    return (f"Your iRacing {which} settings changed since this sweep started. Start a new sweep to measure from "
+            "your current settings.")
+
+
+DISPLAY_MODE_MSG, FAILURES_MSG, CHANGED_MSG = display_mode_msg("vr"), failures_msg("vr"), changed_msg("vr")
 
 
 STALL_S = 1.0          # a second or more of collapsed frames means the test didn't measure the settings
@@ -66,22 +104,31 @@ def measurement(result):
 
 
 class Sweep:
-    def __init__(self, scenario, scene, goal, status=print, stop_flag=None, run_factory=engine.Run,
+    def __init__(self, scenario, scene, goal, mode="vr", status=print, stop_flag=None, run_factory=engine.Run,
                  launcher=launcher_mod.press_launch, sampler=procmon.sampler, confirm=None, _state=None):
-        """confirm(message) -> bool asks the person (Yes: run the test again; No: stop); None reruns without
-        asking."""
+        """mode: the display mode every test runs in ("vr", "mine" or an engine.STANDARDS key).
+        confirm(message) -> bool asks the person when a VR test's frames collapse (Yes: run the test again;
+        No: stop); None reruns without asking."""
         self.status, self.stop_flag, self.confirm = status, stop_flag, confirm
         self.run_factory, self.launcher, self.sampler = run_factory, launcher, sampler
         if _state:
             self.id, self.scenario, self.scene, self.goal = (_state[k] for k in ("id", "scenario", "scene", "goal"))
             self.baseline, self.baseline_sha256 = _state["baseline"], _state["baseline_sha256"]
+            self.mode = _state.get("mode", "vr")        # sweeps saved before there was a choice were VR
             self.planner = Planner.from_state(_state["planner"])
             self.consecutive_failures = 0           # Resume means the person has fixed what was failing
             return
-        ini = engine.vr_ini_path()
+        self.mode = check_mode(mode)
+        ini = mode_file(mode)
         if not ini.exists():
-            raise SweepError("Couldn't find iRacing's VR settings. Run iRacing in VR once (pick OpenXR when it "
-                             "asks), close it, then try again.")
+            if mode == "vr":
+                raise SweepError("Couldn't find iRacing's VR settings. Run iRacing in VR once (pick OpenXR when it "
+                                 "asks), close it, then try again.")
+            raise SweepError(f"Couldn't find iRacing's graphics settings at {ini}. Run iRacing once, close it, "
+                             "then try again.")
+        if mode in engine.STANDARDS and not engine.standard_fits(mode):
+            raise SweepError(f"The {mode_label(mode)} test doesn't fit on your screens. Pick a smaller one or My "
+                             "own screens.")
         self.scenario, self.scene, self.goal = scenario, dict(scene), goal
         self.id = f"{datetime.now():%Y-%m-%d_%H%M%S}_{scenario}"
         self.baseline = {k: v for k, v in presets.mine(ini)["settings"].items() if k not in NEUTRAL}
@@ -99,7 +146,7 @@ class Sweep:
     # ---------- saving ----------
     def save(self):
         self.dir.mkdir(parents=True, exist_ok=True)
-        state = {"id": self.id, "scenario": self.scenario, "scene": self.scene, "goal": self.goal,
+        state = {"id": self.id, "scenario": self.scenario, "scene": self.scene, "goal": self.goal, "mode": self.mode,
                  "baseline": self.baseline, "baseline_sha256": self.baseline_sha256,
                  "planner": self.planner.to_state(), "consecutive_failures": self.consecutive_failures}
         tmp = self.dir / "state.json.tmp"
@@ -109,9 +156,10 @@ class Sweep:
     @classmethod
     def resume(cls, sweep_id, **kw):
         state = json.loads((SWEEPS / sweep_id / "state.json").read_text())
-        if graphics_sha256(engine.vr_ini_path()) != state["baseline_sha256"]:
-            raise SweepError(CHANGED_MSG)
-        return cls(state["scenario"], state["scene"], state["goal"], _state=state, **kw)
+        mode = state.get("mode", "vr")
+        if graphics_sha256(mode_file(mode)) != state["baseline_sha256"]:
+            raise SweepError(changed_msg(mode))
+        return cls(state["scenario"], state["scene"], state["goal"], mode=mode, _state=state, **kw)
 
     @staticmethod
     def unfinished():
@@ -163,12 +211,12 @@ class Sweep:
             v = v or self.planner.next_variant()        # v is kept when its test runs again
             if v is None:
                 break
-            if graphics_sha256(engine.vr_ini_path()) != self.baseline_sha256:
+            if graphics_sha256(mode_file(self.mode)) != self.baseline_sha256:
                 # changed in iRacing (or by the app) between tests: the rest would be measured from other settings
-                raise SweepError(CHANGED_MSG)
+                raise SweepError(changed_msg(self.mode))
             self.say(f"Test {self.planner.order + 1}: {v['label']}", variant=v)
             settings = {**self.baseline, **NEUTRAL, **v["changes"]}
-            run = self.run_factory(settings, passes=1, seconds=40, warmup=15, test_mode="vr", scene=self.scene,
+            run = self.run_factory(settings, passes=1, seconds=40, warmup=15, test_mode=self.mode, scene=self.scene,
                                    status=self.status, launcher=self.launcher, sampler=self.sampler,
                                    tags={"sweep": self.id, "variant": v},
                                    more_if=None if v["kind"] == "baseline" else self._more_if)
@@ -179,19 +227,19 @@ class Sweep:
                 m = measurement(result)
                 if m is None:
                     raise engine.BenchError("The test gave no frame rate or frame work.")
-                stall = self._stall_s(run)
+                stall = self._stall_s(run) if self.mode == "vr" else 0.0     # only a headset falls asleep
                 if stall >= STALL_S:
                     self._headset_awake(stall)
                     continue                            # the same test again
             except engine.BenchError as e:
                 if "display mode" in str(e):
-                    raise SweepError(DISPLAY_MODE_MSG) from e
+                    raise SweepError(display_mode_msg(self.mode)) from e
                 self.say(f"That test failed: {e}")
                 self.planner.record(v["id"], None)
                 self.consecutive_failures += 1
                 self.save()
                 if self.consecutive_failures >= 3:
-                    raise SweepError(FAILURES_MSG) from e
+                    raise SweepError(failures_msg(self.mode)) from e
                 v = None
                 continue
             self._keep_apps(run, v["id"])
@@ -215,7 +263,8 @@ class Sweep:
                 other = json.loads(f.read_text())
             except (OSError, ValueError):
                 continue
-            if other.get("scene") == profile["scene"] and other.get("baseline", {}).get("settings") == self.baseline:
+            if (other.get("scene") == profile["scene"] and other.get("mode", "vr") == self.mode
+                    and other.get("baseline", {}).get("settings") == self.baseline):
                 found.append((f.stat().st_mtime, other))
         if not found:
             return
@@ -235,7 +284,8 @@ class Sweep:
         sources = Counter(r["m"].get("work_source") for r in pl.results.values())
         profile = {
             "version": 1, "sweep": self.id, "scenario": self.scenario, "scene": self.scene.get("id"),
-            "refresh_hz": REFRESH_HZ,
+            "mode": self.mode,
+            "refresh_hz": REFRESH_HZ if self.mode == "vr" else None,     # a monitor test runs uncapped
             "goal": self.goal, "neutral": NEUTRAL,
             "baseline": {"settings": self.baseline,
                          **{k: mean(k) for k in ("cpu_ms", "gpu_ms", "work_ms", "work_p99_ms", "avg_fps", "low1_fps")}},

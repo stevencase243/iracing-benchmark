@@ -60,13 +60,13 @@ def test_legend_lists_each_setting_once_with_its_options():
 def test_profile_label_names_date_kind_and_replay():
     titles = {"daytona-night-dry-v1": "Daytona Night Dry"}
     old = {"sweep": "2026-12-07_100126_calibration", "scene": "daytona-night-dry-v1"}     # before "scenario" was saved
-    assert sweep_gui.profile_label(old, titles) == "7 Dec 10:01 · Common settings · Daytona Night Dry"
+    assert sweep_gui.profile_label(old, titles) == "7 Dec 10:01 · Common settings · Daytona Night Dry · VR"
     both = {"sweep": "2026-12-07_131500_remaining", "scenario": "remaining", "scene": "daytona-night-dry-v1",
             "merged_from": ["2026-12-07_100126_calibration"]}
     assert sweep_gui.profile_label(both, titles) == ("7 Dec 13:15 · Remaining settings + common from 7 Dec 10:01 "
-                                                     "· Daytona Night Dry")
+                                                     "· Daytona Night Dry · VR")
     full = {"sweep": "2026-12-08_010000_full", "scenario": "full", "scene": "unknown-scene"}
-    assert sweep_gui.profile_label(full, titles) == "8 Dec 01:00 · Full sweep · unknown-scene"
+    assert sweep_gui.profile_label(full, titles) == "8 Dec 01:00 · Full sweep · unknown-scene · VR"
 
 
 def test_scene_menu_defaults_to_the_newest_sweeps_replay():
@@ -93,3 +93,23 @@ def test_upcoming_is_what_the_planner_runs_next():
     assert sweep_gui.upcoming({"queue": [a], "since_baseline": 10, "final_done": False})["kind"] == "baseline"
     assert sweep_gui.upcoming({"queue": [], "since_baseline": 2, "final_done": False})["kind"] == "baseline"
     assert sweep_gui.upcoming({"queue": [], "since_baseline": 0, "final_done": True}) is None
+
+
+def test_profile_label_names_the_display_mode():
+    p = {"sweep": "2026-12-08_010000_full", "scenario": "full", "scene": "s", "mode": "triples-1440p"}
+    assert sweep_gui.profile_label(p, {}).endswith(" · Triples 1440p")
+    assert sweep_gui.profile_label(dict(p, mode="mine"), {}).endswith(" · My own screens")
+
+
+def test_checklist_follows_the_display_mode():
+    vr = sweep_gui.checklist("vr")
+    assert any("Headset" in line for line in vr) and any("VR (OpenXR)" in line for line in vr)
+    for mode in ("1080p", "triples-1440p", "mine"):
+        lines = sweep_gui.checklist(mode)
+        assert not any("eadset" in line for line in lines)
+        assert any("Monitor" in line for line in lines)
+
+
+def test_where_measured_names_vr_rate_or_uncapped_screen():
+    assert sweep_gui.where_measured({"refresh_hz": 120}) == "VR at 120 Hz."                 # older VR profile
+    assert sweep_gui.where_measured({"mode": "1440p", "refresh_hz": None}) == "1440p, frame rate uncapped."

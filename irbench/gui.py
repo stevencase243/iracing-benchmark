@@ -1669,7 +1669,8 @@ class App(ctk.CTk):
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
             return
-        profile = pick_profile(profile, self.MODES[self.mode_menu.get()], estimate.latest_profile(self.scene["id"]))
+        mode = self.MODES[self.mode_menu.get()]
+        profile = pick_profile(profile, mode, estimate.latest_profile(self.scene["id"], mode=mode))
         src = reco_source(profile)
         if profile:
             est, warn = estimate.MeasuredEstimator(profile, self.scene), ""
@@ -2023,10 +2024,12 @@ class HistoryWindow(ctk.CTkToplevel):
 
 
 def reco_source(profile):
-    """Where recommendations read and write settings, and how a recommendation is tested: from a VR sweep
-    profile when there is one (the VR settings file, short VR tests), else the monitor file and normal tests."""
+    """Where recommendations read and write settings, and how a recommendation is tested: from a sweep profile
+    when there is one (its display mode's settings file, short tests in that mode, as the sweep measured), else
+    the monitor file and normal tests."""
     if profile:
-        return {"ini_path": engine.vr_ini_path(), "test_mode": "vr", "passes": 1, "seconds": 40, "warmup": 15,
+        mode = profile.get("mode", "vr")
+        return {"ini_path": display_file(mode), "test_mode": mode, "passes": 1, "seconds": 40, "warmup": 15,
                 "measured": True}
     import inspect
     d = inspect.signature(engine.Run).parameters
@@ -2075,11 +2078,10 @@ def file_label(path):
 
 def pick_profile(given, mode, latest):
     """The sweep profile a recommendation works from: the one picked on the Sweep page; else, on the Home page,
-    the newest VR sweep only when the display mode is VR (a monitor recommendation uses the monitor
-    estimates and writes the monitor settings)."""
+    the newest sweep in the display mode chosen there (latest: that one, or None; then the estimates)."""
     if given:
         return given
-    return latest if mode == "vr" else None
+    return latest if latest and latest.get("mode", "vr") == mode else None
 
 
 def undo_names(m):

@@ -99,3 +99,38 @@ def test_saved_profiles_lists_every_sweep_newest_first(tmp_appdata):
     (sweep.SWEEPS / "broken").mkdir()
     (sweep.SWEEPS / "broken" / "profile.json").write_text("{not json")
     assert [p["sweep"] for p in estimate.saved_profiles()] == ["c", "b", "a"]
+
+
+def test_latest_profile_for_a_display_mode(tmp_appdata):
+    import json as _j
+    from irbench import sweep
+    for name, mode in (("a", None), ("b", "1080p"), ("c", "vr")):
+        d = sweep.SWEEPS / name
+        d.mkdir(parents=True)
+        p = {"sweep": name, "scene": NIGHT["id"]}
+        if mode:
+            p["mode"] = mode
+        (d / "profile.json").write_text(_j.dumps(p))
+        import os, time
+        os.utime(d / "profile.json", (time.time() + ord(name), time.time() + ord(name)))
+    assert estimate.latest_profile(NIGHT["id"], mode="1080p")["sweep"] == "b"
+    assert estimate.latest_profile(NIGHT["id"], mode="vr")["sweep"] == "c"
+    assert estimate.latest_profile(NIGHT["id"], mode="1440p") is None
+
+
+def test_an_older_profile_without_a_mode_counts_as_vr(tmp_appdata):
+    import json as _j
+    from irbench import sweep
+    d = sweep.SWEEPS / "old"
+    d.mkdir(parents=True)
+    (d / "profile.json").write_text(_j.dumps({"sweep": "old", "scene": NIGHT["id"]}))
+    assert estimate.latest_profile(NIGHT["id"], mode="vr")["sweep"] == "old"
+    assert estimate.latest_profile(NIGHT["id"], mode="mine") is None
+
+
+def test_a_monitor_profile_is_not_capped_at_a_headset_rate():
+    p = profile()
+    p["refresh_hz"], p["mode"] = None, "1080p"
+    est = estimate.MeasuredEstimator(p, NIGHT)
+    fast = {k: v for k, v in est.base.items()}
+    assert est.shown_fps(fast) == pytest.approx(est.fps(fast))

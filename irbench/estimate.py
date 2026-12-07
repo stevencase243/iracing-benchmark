@@ -119,7 +119,8 @@ class Estimator:
 
 
 class MeasuredEstimator:
-    """Built from a sweep's profile.json: what each setting costs on this PC, measured in VR. work_ms(settings)
+    """Built from a sweep's profile.json: what each setting costs on this PC, measured in the
+    sweep's display mode. work_ms(settings)
     adds the measured cost of every setting that differs from the sweep's baseline; a setting or level the
     sweep didn't measure falls back to the reference table's figure (measured(key) is False for it)."""
     budget = True       # recommend() treats the goal as a frame-time budget with headroom
@@ -131,7 +132,9 @@ class MeasuredEstimator:
         self.base = {k: str(v) for k, v in b["settings"].items()}
         self.work0 = b["work_ms"]
         self.p99_0 = b.get("work_p99_ms") or self.work0
-        self.refresh_hz = profile.get("refresh_hz", 120)
+        # the headset caps a VR sweep's frame rate; a monitor sweep runs uncapped (None)
+        self.refresh_hz = profile.get("refresh_hz", 120) if "refresh_hz" in profile or profile.get("mode", "vr") == "vr" \
+            else None
         self.costs = profile.get("costs", {})
         self.fps0 = 1000 / self.work0
         # 1% low as a share of the average: the mean frame work over the worst 1% frames' work
@@ -184,7 +187,8 @@ class MeasuredEstimator:
         return 1000 / self.work_ms(settings)
 
     def shown_fps(self, settings):
-        return min(self.fps(settings), self.refresh_hz)
+        fps = self.fps(settings)
+        return min(fps, self.refresh_hz) if self.refresh_hz else fps
 
     def delta(self, settings, key):
         if key not in self.base or str(settings.get(key)) == self.base[key]:
@@ -208,9 +212,11 @@ def saved_profiles():
     return out
 
 
-def latest_profile(scene_id=None):
-    """The newest sweep profile, for this scene when one is given (None if there isn't one)."""
-    return next((p for p in saved_profiles() if scene_id is None or p.get("scene") == scene_id), None)
+def latest_profile(scene_id=None, mode=None):
+    """The newest sweep profile, for this scene and display mode when given (None if there isn't one). A profile
+    from before sweeps had a display mode was VR."""
+    return next((p for p in saved_profiles() if (scene_id is None or p.get("scene") == scene_id)
+                 and (mode is None or p.get("mode", "vr") == mode)), None)
 
 
 def latest(scene_id=None, test_mode=None, standard=None):
