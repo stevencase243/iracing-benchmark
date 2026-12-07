@@ -846,20 +846,39 @@ class App(ctk.CTk):
 
     # ---------- Results ----------
     def build_results(self, page):
-        page.grid_columnconfigure(1, weight=1)
+        page.grid_columnconfigure(2, weight=1)
         page.grid_rowconfigure(0, weight=1)
+        # scene, then every preset and screen test you've run on it, to switch between
+        nav = self.card(page, width=250)
+        nav.grid(row=0, column=0, sticky="nsew", padx=(0, _px(20)))
+        nav.pack_propagate(False)
+        self.res_scene_pic = ctk.CTkLabel(nav, text="")
+        self.res_scene_pic.pack(padx=18, pady=(18, 0))
+        self.res_scene = tk.Label(nav, text="", font=tkfont(15, "bold"), fg=TEXT, bg=CARD, anchor="w")
+        self.res_scene.pack(fill="x", padx=_px(18), pady=(_px(8), 0))
+        tk.Label(nav, text="PRESET", font=tkfont(10, "bold"), fg=DIM, bg=CARD, anchor="w"
+                 ).pack(fill="x", padx=_px(18), pady=(_px(12), _px(4)))
+        self.res_presets = tk.Frame(nav, bg=CARD)
+        self.res_presets.pack(fill="x", padx=_px(18))
+        tk.Label(nav, text="SCREEN", font=tkfont(10, "bold"), fg=DIM, bg=CARD, anchor="w"
+                 ).pack(fill="x", padx=_px(18), pady=(_px(12), _px(4)))
+        self.res_screens = tk.Frame(nav, bg=CARD)
+        self.res_screens.pack(fill="x", padx=_px(18))
+
         left = self.card(page, width=340)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, _px(20)))
+        left.grid(row=0, column=1, sticky="nsew", padx=(0, _px(20)))
         left.pack_propagate(False)
         head = tk.Frame(left, bg=CARD)
-        head.pack(fill="x", padx=_px(20), pady=(_px(18), 0))
-        self.res_title = tk.Label(head, text="No runs yet", font=tkfont(19, "bold"), fg=TEXT, bg=CARD, anchor="w")
+        head.pack(fill="x", padx=_px(20), pady=(_px(16), 0))
+        self.res_title = tk.Label(head, text="No runs yet", font=tkfont(22, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.res_title.pack(anchor="w")
+        self.res_screen = tk.Label(head, text="", font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w")
+        self.res_screen.pack(anchor="w")
         self.res_sub = tk.Label(head, text="Run the benchmark from Home.", font=tkfont(11), fg=MUTED, bg=CARD,
                                 anchor="w", justify="left", wraplength=_px(300))
         self.res_sub.pack(anchor="w")
         s = ctk.ScalingTracker.get_widget_scaling(self)
-        self.gauge = charts.Gauge(left, CARD, _px(250), CARD2, ACCENT, TEXT, DIM, scale=s)
+        self.gauge = charts.Gauge(left, CARD, _px(200), CARD2, ACCENT, TEXT, DIM, scale=s)
         self.gauge.pack(pady=(_px(8), 0))
         self.verdict = tk.Label(left, text="", font=tkfont(16, "bold"), fg=GOOD, bg=CARD)
         self.verdict.pack()
@@ -882,7 +901,7 @@ class App(ctk.CTk):
         self.spread = charts.Spread(left, CARD, _px(96), "#1b2a4a", "#3b82f6", ACCENT, MUTED, scale=s)
         self.spread.pack(fill="x", padx=_px(20), pady=(_px(4), 0))
         bt = tk.Frame(left, bg=CARD)
-        bt.pack(side="bottom", fill="x", padx=_px(20), pady=(0, _px(20)))
+        bt.pack(side="bottom", fill="x", padx=_px(20), pady=(0, _px(20)), before=head)   # buttons always fit
         bt.grid_columnconfigure((0, 1), weight=1)
         ctk.CTkButton(bt, text="History", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                       text_color=TEXT, command=lambda: HistoryWindow(self)).grid(row=0, column=0, sticky="ew", padx=(0, 4))
@@ -895,11 +914,11 @@ class App(ctk.CTk):
                       text_color="#ffffff", command=self.run_again).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(_px(8), 0))
 
         right = self.card(page)
-        right.grid(row=0, column=1, sticky="nsew")
+        right.grid(row=0, column=2, sticky="nsew")
         rh = tk.Frame(right, bg=CARD)
         rh.pack(fill="x", padx=_px(20), pady=(_px(18), 0))
         tk.Label(rh, text="Compare runs", font=tkfont(19, "bold"), fg=TEXT, bg=CARD).pack(side="left")
-        tk.Label(rh, text="Your latest run of each preset on this scene and screen. Click to show or hide.",
+        tk.Label(rh, text="Your latest run of each preset. Click to show or hide.",
                  font=tkfont(11), fg=MUTED, bg=CARD).pack(side="left", padx=(_px(12), 0), pady=(_px(5), 0))
         r2 = tk.Frame(right, bg=CARD)
         r2.pack(fill="x", padx=_px(20), pady=(_px(10), 0))
@@ -944,9 +963,15 @@ class App(ctk.CTk):
             return
         sc = r["score"]
         scene = next((x for x in self.scenes if x["id"] == r.get("replay")), None)
-        self.res_title.configure(text=scene["short"].capitalize() if scene else r.get("replay", "?"))
-        self.res_sub.configure(text=f"{preset_name(r)} · {run_screen(r)} · {r.get('pc_name') or account.pc_name()} · "
-                                    f"{run_when(r)}")
+        self.res_scene.configure(text=scene["short"].capitalize() if scene else r.get("replay", "?"))
+        if scene and getattr(self, "_res_pic_for", None) != scene["id"]:
+            self._res_pic_for = scene["id"]
+            self.res_scene_img = ctk.CTkImage(Image.open(scenes.icon_path(scene)), size=(214, 214))
+            self.res_scene_pic.configure(image=self.res_scene_img)
+        self.res_title.configure(text=preset_name(r), fg=PRESET_COLORS.get(preset_name(r), TEXT))
+        self.res_screen.configure(text=run_screen(r))
+        self.res_sub.configure(text=f"{r.get('pc_name') or account.pc_name()} · {run_when(r)}")
+        self.draw_switchers(r)
         self.gauge.set(sc["avg_fps"], color=PRESET_COLORS.get(preset_name(r), ACCENT))
         self.res_nums["You"].configure(text=f"{sc['avg_fps']:.1f}", fg=PRESET_COLORS.get(preset_name(r), ACCENT))
         self.res_nums["1% low"].configure(text=f"{sc.get('low1_fps') or 0:.1f}")
@@ -983,6 +1008,52 @@ class App(ctk.CTk):
                               command=lambda n=name: self.toggle_line(n))
             b.pack(side="left", padx=(0, 6))
         self.draw_compare()
+
+    def draw_switchers(self, r):
+        """Buttons for each preset and screen test on this scene. One you have no run of is greyed out."""
+        runs = [x for x in history() if x.get("replay") == r.get("replay")]
+        here = run_screen_key(r)
+        for w in self.res_presets.winfo_children() + self.res_screens.winfo_children():
+            w.destroy()
+        names = [p["name"] for p in presets.all_presets()] + ["Custom"]
+        have = {preset_name(x) for x in runs if run_screen_key(x) == here} | {preset_name(r)}
+        for i, name in enumerate(names):
+            sel, ok = name == preset_name(r), name in have
+            c = PRESET_COLORS.get(name, MUTED)
+            b = ctk.CTkButton(self.res_presets, text=name, height=30, corner_radius=8, font=font(12, "bold"),
+                              fg_color=c if sel else CARD2, hover_color=c if sel else LINE,
+                              text_color="#ffffff" if sel else (TEXT if ok else DIM),
+                              border_width=0 if sel else 2, border_color=c if ok else CARD2,
+                              state="normal" if ok and not sel else "disabled", text_color_disabled="#ffffff" if sel else DIM,
+                              command=lambda n=name: self.switch_run(preset=n))
+            b.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0 if i % 2 == 0 else 3, 3 if i % 2 == 0 else 0), pady=3)
+        self.res_presets.grid_columnconfigure((0, 1), weight=1, uniform="p")
+        order = list(engine.STANDARDS) + ["mine", "vr"]
+        latest = {}
+        for x in runs:
+            latest.setdefault(run_screen_key(x), x)
+        latest[here] = r
+        for key in sorted(latest, key=lambda k: order.index(k) if k in order else 99):
+            sel = key == here
+            b = ctk.CTkButton(self.res_screens, text=run_screen(latest[key]), height=30, corner_radius=8, anchor="w",
+                              font=font(12, "bold"), fg_color=ACCENT if sel else CARD2,
+                              hover_color=ACCENT if sel else LINE, text_color="#ffffff" if sel else TEXT,
+                              state="disabled" if sel else "normal", text_color_disabled="#ffffff",
+                              command=lambda k=key: self.switch_run(screen=k))
+            b.pack(fill="x", pady=3)
+
+    def switch_run(self, preset=None, screen=None):
+        """Open your latest run on this scene with another preset or screen test (keeping the other one if you can)."""
+        r = self.result
+        if not r or self.run_obj:
+            return
+        preset = preset or preset_name(r)
+        screen = screen or run_screen_key(r)
+        runs = [x for x in history() if x.get("replay") == r.get("replay") and run_screen_key(x) == screen]
+        pick = next((x for x in runs if preset_name(x) == preset), None) or (runs[0] if runs else None)
+        if pick:
+            self.result = pick
+            self.refresh_results()
 
     def show_league(self, s):
         if s.get("for") != getattr(self, "_league_for", None) or not self.result:
