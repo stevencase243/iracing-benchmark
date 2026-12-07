@@ -1,6 +1,7 @@
 """Hardware and software description of this PC for the leaderboard.
 Nothing personal: no user name, PC name, serial numbers, file paths or IP addresses."""
 import json
+import re
 import subprocess
 
 _PS = r"""
@@ -52,11 +53,28 @@ def collect():
         info = json.loads(_ps(_PS))
     except json.JSONDecodeError:
         return {}
+    # the leaderboard reads the first GPU, so put the card the game renders on first: a discrete card
+    # before the CPU's built-in graphics (Ryzen "AMD Radeon(TM) Graphics", Intel UHD/Iris), then the most video memory
+    gpus = info.get("gpus") or []
+    if isinstance(gpus, dict):
+        gpus = [gpus]
+    for g in gpus:
+        g["integrated"] = _integrated(g.get("name", ""))
+    gpus.sort(key=lambda g: (g["integrated"], -(g.get("vram_mb") or 0)))
+    info["gpus"] = gpus
     for g in info.get("gpus", []):
         if "NVIDIA" in g.get("name", "") and g.get("driver"):        # 32.0.16.1088 -> 610.88
             d = g["driver"].replace(".", "")[-5:]
             g["driver_nvidia"] = f"{d[:3]}.{d[3:]}"
     return info
+
+
+def _integrated(name):
+    n = name.lower()
+    if any(k in n for k in ("nvidia", "radeon rx", "radeon pro", "radeon vii", "arc(tm) a", "arc a", "arc b")):
+        return False
+    return bool(re.search(r"radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|radeon \d+m|uhd|iris|"
+                          r"intel\(r\) hd|intel\(r\) graphics|arc\(tm\) graphics", n))
 
 
 def process_cpu():
