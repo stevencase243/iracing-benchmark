@@ -22,7 +22,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import Ini, default_path
 
-__version__ = "0.4.7"
+__version__ = "0.4.8"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -413,8 +413,9 @@ def restore_pending():
 
 class Run:
     def __init__(self, settings, passes=3, seconds=45, warmup=30, nickname="", ini_path=None, status=print,
-                 test_mode="standard", scene=None, scene_list=None):
+                 test_mode="standard", scene=None, scene_list=None, base=None):
         self.settings = {k: str(v) for k, v in settings.items()}
+        self.base = base            # {"key", "name", "changed"}: the preset or own settings the run started from
         # "mine" or one of STANDARDS (plain "standard" = the 1080p standard)
         test_mode = "1080p" if test_mode == "standard" else test_mode
         self.standard = test_mode if test_mode in STANDARDS else None
@@ -694,6 +695,7 @@ class Run:
             "time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "nickname": self.nickname,
             "preset": presets.classify(self.settings),
+            "base": self.base,
             "score": {k: med(k) for k in ("avg_fps", "low1_fps", "low01_fps", "cpu_ms", "gpu_ms")},
             "passes": passes,
             "settings": self.settings,

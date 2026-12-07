@@ -32,7 +32,8 @@ ACCENT_HOVER = "#ff7a45"
 BLUE = "#2f6fdb"
 GOOD = "#3ccf7a"
 BAD = "#ff6b6b"
-PRESET_COLORS = {"Low": "#3ccf7a", "Medium": "#ff5a1f", "High": "#3b82f6", "Highest": "#a78bfa", "Custom": "#8a93a8"}
+PRESET_COLORS = {"Low": "#3ccf7a", "Medium": "#ff5a1f", "High": "#3b82f6", "Highest": "#a78bfa", "My settings": "#22d3ee",
+                 "Custom": "#8a93a8"}
 CPU_COLOR, GPU_COLOR = "#f5b83d", "#4fd1e8"
 
 
@@ -215,7 +216,8 @@ class Row(tk.Frame):
     def mark(self):
         base = self.app.base["settings"].get(self.key)
         diff = base is not None and str(base) != self.value
-        state = (f"changed (preset {base})" if diff else "", diff)
+        was = "yours" if self.app.base.get("key") == presets.MINE else "preset"
+        state = (f"changed ({was} {base})" if diff else "", diff)
         if self.ui and state != getattr(self, "_marked", None):   # configure only on a change: it redraws, and is slow
             self._marked = state
             self.dot.configure(text=state[0])
@@ -547,7 +549,7 @@ class App(ctk.CTk):
         tk.Label(ph, text="2. PRESET", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(side="left")
         tk.Label(ph, text="Your latest run on this scene and screen", font=tkfont(10), fg=DIM, bg=CARD).pack(side="right")
         self.preset_rows = {}
-        for p in presets.all_presets():
+        for p in presets.all_presets() + [presets.mine()]:
             self.preset_rows[p["key"]] = self.preset_row(right, p)
         self.kind = tk.Label(right, text="", font=tkfont(11), fg=MUTED, bg=CARD, anchor="w", justify="left",
                              wraplength=_px(380), cursor="hand2")
@@ -577,12 +579,12 @@ class App(ctk.CTk):
         self.draw_scenes()
 
     def preset_row(self, parent, p):
-        color = PRESET_COLORS.get(p["name"], MUTED)
-        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=60)
-        row.pack(fill="x", padx=_px(22), pady=(0, _px(8)))
+        color = pcolor(p["name"], MUTED)
+        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=52)
+        row.pack(fill="x", padx=_px(22), pady=(0, _px(6)))
         row.pack_propagate(False)
         inner = tk.Frame(row, bg=CARD2)
-        inner.pack(fill="both", expand=True, padx=_px(14), pady=_px(6))
+        inner.pack(fill="both", expand=True, padx=_px(14), pady=_px(3))
         dot = tk.Canvas(inner, width=_px(10), height=_px(10), bg=CARD2, highlightthickness=0)
         dot.create_oval(0, 0, _px(10), _px(10), fill=color, outline="")
         dot.pack(side="left")
@@ -602,7 +604,7 @@ class App(ctk.CTk):
         for w in parts:
             w.bind("<Button-1>", lambda e, k=p["key"]: self.pick_preset(k))
             w.configure(cursor="hand2")
-        return {"row": row, "fps": fps, "unit": unit, "sub": sub, "parts": parts}
+        return {"row": row, "fps": fps, "unit": unit, "sub": sub, "parts": parts, "name": p["name"]}
 
     def pick_preset(self, key):
         if self.run_obj:
@@ -615,9 +617,9 @@ class App(ctk.CTk):
             return
         mode = self.MODES[self.mode_menu.get()]
         runs = [r for r in history() if r.get("replay") == self.scene["id"] and run_screen_key(r) == mode]
-        kind = presets.classify(self.current()) if self.rows else self.base["name"]
+        kind = self.run_kind()
         for key, w in self.preset_rows.items():
-            name = presets.load(key)["name"]
+            name = w["name"]
             mine = [r for r in runs if preset_name(r) == name]
             if mine:
                 r = mine[0]
@@ -633,8 +635,12 @@ class App(ctk.CTk):
             w["row"].configure(border_color=ACCENT if on else CARD2, fg_color="#241a16" if on else CARD2)
             for part in w["parts"][1:]:
                 part.configure(bg="#241a16" if on else CARD2)
-        n = sum(1 for k, r in self.rows.items() if str(self.base["settings"].get(k)) != r.value)
-        if kind == "Custom":
+        n = self.n_changed()
+        if self.base["key"] == presets.MINE:
+            self.kind.configure(text="Your own settings, read from your iRacing file (it's never changed)"
+                                     + (f", with {n} changed in Settings" if n else "") +
+                                     ". Listed as Custom on the leaderboard.", fg=pcolor("My settings"))
+        elif kind == "Custom":
             self.kind.configure(text=f"Custom: {n} setting{'s' if n != 1 else ''} changed from {self.base['name']} in "
                                      "Settings. Listed as Custom on the leaderboard.", fg=ACCENT)
         else:
@@ -805,9 +811,9 @@ class App(ctk.CTk):
         side.pack_propagate(False)
         tk.Label(side, text="PRESET", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(20), pady=(_px(20), _px(6)))
         self.preset_seg = ctk.CTkSegmentedButton(
-            side, values=[p["name"] for p in presets.all_presets()], font=font(12, "bold"), height=34,
+            side, values=[p["name"] for p in presets.all_presets()] + ["My settings"], font=font(12, "bold"), height=34,
             selected_color=ACCENT, selected_hover_color=ACCENT_HOVER, unselected_color=CARD2,
-            unselected_hover_color=LINE, fg_color=CARD2, command=lambda n: self.load_preset(n.lower()))
+            unselected_hover_color=LINE, fg_color=CARD2, command=lambda n: self.load_preset(presets.MINE if n == "My settings" else n.lower()))
         self.preset_seg.pack(fill="x", padx=_px(20))
         self.kind2 = tk.Label(side, text="", font=tkfont(12, "bold"), fg=GOOD, bg=CARD, anchor="w")
         self.kind2.pack(fill="x", padx=_px(20), pady=(_px(8), 0))
@@ -968,12 +974,12 @@ class App(ctk.CTk):
             self._res_pic_for = scene["id"]
             self.res_scene_img = ctk.CTkImage(Image.open(scenes.icon_path(scene)), size=(214, 214))
             self.res_scene_pic.configure(image=self.res_scene_img)
-        self.res_title.configure(text=preset_name(r), fg=PRESET_COLORS.get(preset_name(r), TEXT))
+        self.res_title.configure(text=preset_name(r), fg=pcolor(preset_name(r), TEXT))
         self.res_screen.configure(text=run_screen(r))
         self.res_sub.configure(text=f"{r.get('pc_name') or account.pc_name()} · {run_when(r)}")
         self.draw_switchers(r)
-        self.gauge.set(sc["avg_fps"], color=PRESET_COLORS.get(preset_name(r), ACCENT))
-        self.res_nums["You"].configure(text=f"{sc['avg_fps']:.1f}", fg=PRESET_COLORS.get(preset_name(r), ACCENT))
+        self.gauge.set(sc["avg_fps"], color=pcolor(preset_name(r), ACCENT))
+        self.res_nums["You"].configure(text=f"{sc['avg_fps']:.1f}", fg=pcolor(preset_name(r), ACCENT))
         self.res_nums["1% low"].configure(text=f"{sc.get('low1_fps') or 0:.1f}")
         for k in ("League avg", "Best, same CPU"):
             self.res_nums[k].configure(text="…")
@@ -994,14 +1000,14 @@ class App(ctk.CTk):
             if x.get("replay") == r.get("replay") and run_screen_key(x) == mode:
                 latest.setdefault(preset_name(x), x)
         latest[preset_name(r)] = r
-        order = [p["name"] for p in presets.all_presets()] + ["Custom"]
+        order = [p["name"] for p in presets.all_presets()] + ["My settings"] + [f"My settings +{i}" for i in range(1, 300)] + ["Custom"]
         self.compare = sorted(latest.values(), key=lambda x: order.index(preset_name(x)) if preset_name(x) in order else 99)
         for w in self.chips.winfo_children():
             w.destroy()
         for x in self.compare:
             name = preset_name(x)
             on = name not in self.hidden
-            c = PRESET_COLORS.get(name, MUTED)
+            c = pcolor(name, MUTED)
             b = ctk.CTkButton(self.chips, text=f"●  {name}", width=90, height=28, corner_radius=14, font=font(12, "bold"),
                               fg_color=CARD2 if on else CARD, border_width=2, border_color=c if on else LINE,
                               text_color=TEXT if on else DIM, hover_color=LINE,
@@ -1015,11 +1021,12 @@ class App(ctk.CTk):
         here = run_screen_key(r)
         for w in self.res_presets.winfo_children() + self.res_screens.winfo_children():
             w.destroy()
-        names = [p["name"] for p in presets.all_presets()] + ["Custom"]
         have = {preset_name(x) for x in runs if run_screen_key(x) == here} | {preset_name(r)}
+        names = ([p["name"] for p in presets.all_presets()] + ["My settings"] +
+                 sorted((n for n in have if n.startswith("My settings +")), key=lambda n: int(n.split("+")[1])) + ["Custom"])
         for i, name in enumerate(names):
             sel, ok = name == preset_name(r), name in have
-            c = PRESET_COLORS.get(name, MUTED)
+            c = pcolor(name, MUTED)
             b = ctk.CTkButton(self.res_presets, text=name, height=30, corner_radius=8, font=font(12, "bold"),
                               fg_color=c if sel else CARD2, hover_color=c if sel else LINE,
                               text_color="#ffffff" if sel else (TEXT if ok else DIM),
@@ -1101,7 +1108,7 @@ class App(ctk.CTk):
             rows.append((x, name, tl))
             if tl and name not in self.hidden:
                 width = 3 if x is sel else 2
-                series.append((charts.smooth(tl["fps"], k), PRESET_COLORS.get(name, MUTED), width))
+                series.append((charts.smooth(tl["fps"], k), pcolor(name, MUTED), width))
                 if x is sel:
                     laps, dt = charts.lap_marks(tl.get("pos")), tl.get("dt", 0.5)
         self.fps_chart.set(series, dt, laps)
@@ -1122,7 +1129,7 @@ class App(ctk.CTk):
             cells = [f"●  {name}", f"{x['score']['avg_fps']:.1f}", f"{x['score'].get('low1_fps') or 0:.1f}",
                      limited_by(x), run_when(x), "hidden" if name in self.hidden else "shown"]
             for c, t in enumerate(cells):
-                fg = (PRESET_COLORS.get(name, MUTED) if c == 0 else TEXT if c in (1, 2) else
+                fg = (pcolor(name, MUTED) if c == 0 else TEXT if c in (1, 2) else
                       (CPU_COLOR if t == "CPU" else GPU_COLOR if t == "GPU" else MUTED) if c == 3 else MUTED)
                 lb = tk.Label(self.table, text=t, font=tkfont(12, "bold" if c == 1 else "normal"), fg=fg, bg=bg, anchor="w")
                 lb.grid(row=i, column=c, sticky="ew", padx=(0, _px(28)), ipady=_px(3))
@@ -1160,6 +1167,8 @@ class App(ctk.CTk):
             if not engine.standard_fits(key):
                 note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
         self.mode_note.configure(text=note, text_color=ACCENT if note.startswith(("Doesn't", "Run iRacing")) else MUTED)
+        if getattr(self, "base", {}).get("key") == presets.MINE and getattr(self, "rows", None):
+            self.load_preset(presets.MINE)            # the headset test has its own settings file
         if hasattr(self, "est_total"):
             self.load_estimator()
         self.show_presets()
@@ -1234,6 +1243,8 @@ class App(ctk.CTk):
             self.mode_changed(lbl)
         name = preset_name(r)
         base = next((p for p in presets.all_presets() if p["name"] == name), None)
+        if (r.get("base") or {}).get("key") == presets.MINE:
+            base = presets.load(presets.MINE, self.own_ini())
         self.base = base or presets.load("medium")
         self.preset_seg.set(self.base["name"])
         self.fill({**self.base["settings"], **{k: str(v) for k, v in r.get("settings", {}).items()}})
@@ -1243,8 +1254,25 @@ class App(ctk.CTk):
         self.load_estimator()
 
     # ---------- settings ----------
+    def n_changed(self):
+        return sum(1 for k, r in self.rows.items() if str(self.base["settings"].get(k)) != r.value)
+
+    def run_kind(self):
+        """What the run will be called here: a preset, My settings (+ changes) or Custom."""
+        if not self.rows:
+            return self.base["name"]
+        kind = presets.classify(self.current())
+        if kind == "Custom" and self.base["key"] == presets.MINE:
+            n = self.n_changed()
+            return "My settings" + (f" +{n}" if n else "")
+        return kind
+
+    def own_ini(self):
+        """The settings file the current screen test uses (the VR one for the headset test)."""
+        return engine.vr_ini_path() if self.MODES.get(self.mode_menu.get()) == "vr" else inifile.default_path()
+
     def load_preset(self, key):
-        self.base = presets.load(key)
+        self.base = presets.load(key, self.own_ini() if key == presets.MINE else None)
         self.preset_seg.set(self.base["name"])
         self.fill(self.base["settings"])
 
@@ -1448,7 +1476,8 @@ class App(ctk.CTk):
         self.save_account()
         self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
                                   test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
-                                  scene_list=self.scenes)
+                                  scene_list=self.scenes,
+                                  base={"key": self.base["key"], "name": self.base["name"], "changed": self.n_changed()})
         if self.overlay_var.get():
             if self.overlay and self.overlay.winfo_exists():
                 self.overlay.destroy()
@@ -1656,7 +1685,20 @@ def run_screen(r):
 
 
 def preset_name(r):
-    return {"Race": "Medium", "VR": "Custom"}.get(r.get("preset"), r.get("preset") or "Custom")
+    name = {"Race": "Medium", "VR": "Custom"}.get(r.get("preset"), r.get("preset") or "Custom")
+    base = r.get("base") or {}
+    if name == "Custom" and base.get("key") == presets.MINE:
+        n = base.get("changed") or 0
+        return "My settings" + (f" +{n}" if n else "")       # your own settings, and with n of them changed
+    return name
+
+
+def pcolor(name, default=None):
+    if name in PRESET_COLORS:
+        return PRESET_COLORS[name]
+    if name and name.startswith("My settings"):
+        return PRESET_COLORS["My settings"]
+    return default if default is not None else PRESET_COLORS["Custom"]
 
 
 def run_when(r):

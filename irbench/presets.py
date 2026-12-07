@@ -9,7 +9,29 @@ ORDER = ["low", "medium", "high", "highest"]
 OLD = {"race": "medium", "vr": "medium"}        # earlier names
 
 
-def load(key):
+MINE = "mine"            # "My settings": the user's own current iRacing graphics settings, read from their file
+
+
+def mine(ini_path=None):
+    """The user's own graphics settings as a starting point. Only reads their settings file; never writes it.
+    Options their file doesn't have keep the Medium value."""
+    from . import inifile
+    settings = dict(load("medium")["settings"])
+    try:
+        own = inifile.Ini(ini_path or inifile.default_path()).section(inifile.DRIVE)
+    except OSError:
+        own = {}
+    for k in settings:
+        if k in own and own[k][0] != "":
+            settings[k] = own[k][0]
+    return {"key": MINE, "name": "My settings", "settings": settings,
+            "description": "Your own iRacing graphics settings as they are now. Change any of them to see what helps; "
+                           "your own file is put back after every run."}
+
+
+def load(key, ini_path=None):
+    if key == MINE:
+        return mine(ini_path)
     key = OLD.get(key, key)
     p = json.loads((DIR / f"{key}.json").read_text())
     settings = dict(load(p["base"])["settings"]) if p.get("base") else {}
