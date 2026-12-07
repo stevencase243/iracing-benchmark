@@ -1,4 +1,4 @@
-"""Command line: python -m irbench [--preset low|medium|high|highest|vr] [--set Key=Value ...] [--passes 3]
+"""Command line: python -m irbench [--preset low|medium|high|highest] [--set Key=Value ...] [--passes 3]
 [--seconds 45] [--warmup 30] [--nick NAME] [--scene ID] [--screen 1080p|1440p|1440p-21x9|1440p-32x9|triples-1080p|triples-1440p|mine] [--autolaunch]   (no arguments: open the window)"""
 import json
 import sys

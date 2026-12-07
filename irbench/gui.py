@@ -32,8 +32,7 @@ ACCENT_HOVER = "#ff7a45"
 BLUE = "#2f6fdb"
 GOOD = "#3ccf7a"
 BAD = "#ff6b6b"
-PRESET_COLORS = {"Low": "#3ccf7a", "Medium": "#ff5a1f", "High": "#3b82f6", "Highest": "#a78bfa", "VR": "#22d3ee",
-                 "Custom": "#8a93a8"}
+PRESET_COLORS = {"Low": "#3ccf7a", "Medium": "#ff5a1f", "High": "#3b82f6", "Highest": "#a78bfa", "Custom": "#8a93a8"}
 CPU_COLOR, GPU_COLOR = "#f5b83d", "#4fd1e8"
 
 
@@ -1045,13 +1044,6 @@ class App(ctk.CTk):
             if not engine.standard_fits(key):
                 note = f"Doesn't fit on your screens ({w}x{h} needed). Pick a smaller standard."
         self.mode_note.configure(text=note, text_color=ACCENT if note.startswith(("Doesn't", "Run iRacing")) else MUTED)
-        # the VR preset is made for the headset test, and the headset test starts from it
-        base = getattr(self, "base", {}).get("key")
-        if hasattr(self, "rows") and self.rows:
-            if key == "vr" and base != "vr":
-                self.load_preset("vr")
-            elif key != "vr" and base == "vr":
-                self.load_preset("medium")
         if hasattr(self, "est_total"):
             self.load_estimator()
         self.show_presets()
@@ -1139,10 +1131,6 @@ class App(ctk.CTk):
         self.base = presets.load(key)
         self.preset_seg.set(self.base["name"])
         self.fill(self.base["settings"])
-        vr_label = next(l for l, k in self.MODES.items() if k == "vr")
-        if key == "vr" and self.mode_menu.get() != vr_label:
-            self.mode_menu.set(vr_label)
-            self.mode_changed(vr_label)
 
     def fill(self, settings):
         order = list(options.OPTIONS)
@@ -1548,7 +1536,7 @@ def run_screen(r):
 
 
 def preset_name(r):
-    return {"Race": "Medium"}.get(r.get("preset"), r.get("preset") or "Custom")
+    return {"Race": "Medium", "VR": "Custom"}.get(r.get("preset"), r.get("preset") or "Custom")
 
 
 def run_when(r):
