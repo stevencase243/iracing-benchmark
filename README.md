@@ -58,7 +58,7 @@ Results are in `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json`.
 
 Every run saves an **analysis bundle**: a zip with every raw log the test recorded and a guide that tells an AI how to read them. You can give it to Claude, ChatGPT, Gemini or any assistant that accepts file uploads, and it can tell you what's limiting your fps and what to try.
 
-1. On Results, click **Results and analysis files**. The folder (`%LOCALAPPDATA%\irbench\results`) opens with a zip for each run.
+1. On Results, click **Analysis files**. The results folder (`%LOCALAPPDATA%\irbench\results`) opens with that run's zip selected.
 2. Start a new chat with your AI and attach the zip.
 3. Paste this prompt:
 
