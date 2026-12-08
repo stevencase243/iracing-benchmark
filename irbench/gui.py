@@ -344,21 +344,21 @@ class App(ctk.CTk):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
         self.views = {}
-        for name in ("Home", "Results", "Tune", "Test settings", "App"):
+        for name in ("Home", "Results", "Tune", "Test settings", "Settings"):
             f = tk.Frame(body, bg=BG)
             f.grid(row=0, column=0, sticky="nsew", padx=_px(28), pady=(_px(22), _px(18)))
             self.views[name] = f
         self.build_home(self.views["Home"])
         self.build_results(self.views["Results"])
         self.build_settings(self.views["Test settings"])
-        self.build_app(self.views["App"])
+        self.build_app(self.views["Settings"])
         from .sweep_gui import SweepPage
         self.sweep_page = SweepPage(self.views["Tune"], self)
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Test settings", "screen"),
-           ("Leaderboard", "board"), ("App", "gear")]
+    NAV = [("Home", "home"), ("Test settings", "screen"), ("Tune", "sweep"), ("Results", "results"),
+           ("Leaderboard", "board"), ("Settings", "gear")]
 
     def build_header(self):
         bar = tk.Frame(self, bg=SIDE, height=_px(74))
@@ -897,7 +897,7 @@ class App(ctk.CTk):
             tk.Label(c, text=title, font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w").grid(
                 row=0, column=0, sticky="w", padx=_px(20), pady=(_px(14), 0))
             lb = tk.Label(c, text=sub, font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left",
-                          wraplength=_px(620))
+                          wraplength=_px(440))
             lb.grid(row=1, column=0, sticky="w", padx=_px(20), pady=(_px(2), _px(14)))
             ctk.CTkButton(c, text=btn, width=170, height=34, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                           text_color=TEXT, command=cmd).grid(row=0, column=1, rowspan=2, padx=_px(20))
@@ -1499,7 +1499,7 @@ class App(ctk.CTk):
         """The message above the progress bar, whole (the box grows to fit). Problems show in the warning colour."""
         text = str(text)
         if len(text) > 260:
-            text = text[:257].rsplit(" ", 1)[0] + "... (see App, Log)"
+            text = text[:257].rsplit(" ", 1)[0] + "... (see Settings, Log)"
         bad = text.startswith(("Problem", "Couldn't", "Please close", "Doesn't fit"))
         self.status.configure(text=text, text_color=HOT if bad else TEXT)
 
