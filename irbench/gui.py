@@ -531,6 +531,31 @@ class App(ctk.CTk):
         self.scene_picker = tk.Frame(pick, bg="#101a22")
         self.scene_picker.pack(anchor="w", pady=(_px(8), 0))
 
+        # under the scene: what it puts your PC through, and how your runs on it went
+        more = tk.Frame(left, bg=BG)
+        more.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
+        more.grid_columnconfigure(0, weight=1, uniform="more")
+        more.grid_columnconfigure(1, weight=1, uniform="more")
+        tests = self.card(more)
+        tests.grid(row=0, column=0, sticky="nsew", padx=(0, _px(9)))
+        tk.Label(tests, text="WHAT THIS SCENE TESTS", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(
+            anchor="w", padx=_px(20), pady=(_px(16), _px(6)))
+        self.scene_tests = tk.Frame(tests, bg=CARD)
+        self.scene_tests.pack(fill="x", padx=_px(20))
+        tk.Label(tests, text="Worst case: real races usually run faster.",
+                 font=tkfont(11, "bold"), fg="#f5b942", bg=CARD, anchor="w", justify="left",
+                 wraplength=_px(290)).pack(fill="x", padx=_px(20), pady=(_px(8), _px(16)))
+        mine = self.card(more)
+        mine.grid(row=0, column=1, sticky="nsew", padx=(_px(9), 0))
+        tk.Label(mine, text="YOUR BEST ON THIS SCENE", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(
+            anchor="w", padx=_px(20), pady=(_px(16), _px(6)))
+        self.scene_runs = tk.Frame(mine, bg=CARD)
+        self.scene_runs.pack(fill="x", padx=_px(20))
+        self.scene_runs_foot = tk.Label(mine, text="", font=tkfont(11), fg=MUTED, bg=CARD, anchor="w",
+                                        cursor="hand2")
+        self.scene_runs_foot.pack(fill="x", padx=_px(20), pady=(_px(8), _px(16)))
+        self.scene_runs_foot.bind("<Button-1>", lambda e: self.go("Results"))
+
         # account: Discord, this PC's name, the PCs that have run (the leaderboard shows the Discord name).
         # It drops down from the name in the top right corner.
         ac = self.account_menu = self.card(self, width=380)
@@ -654,6 +679,30 @@ class App(ctk.CTk):
             w.configure(cursor="hand2")
         return {"row": row, "fps": fps, "unit": unit, "sub": sub, "parts": parts, "name": p["name"]}
 
+    def draw_scene_info(self):
+        """Fill the two cards under the scene: what it tests, and your best run on it on each screen test."""
+        if not hasattr(self, "scene_tests"):
+            return
+        for box in (self.scene_tests, self.scene_runs):
+            for w in box.winfo_children():
+                w.destroy()
+        for line in scene_traits(self.scene):
+            tk.Label(self.scene_tests, text="•  " + line, font=tkfont(12), fg=TEXT, bg=CARD, anchor="w",
+                     justify="left", wraplength=_px(290)).pack(fill="x", pady=(0, _px(3)))
+        best, count, last = scene_bests(history(), self.scene["id"])
+        if not best:
+            tk.Label(self.scene_runs, text="No runs on this scene yet. Your best on each screen test shows here.",
+                     font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left", wraplength=_px(290)).pack(fill="x")
+            self.scene_runs_foot.configure(text="")
+            return
+        for screen, r in best[:4]:
+            row = tk.Frame(self.scene_runs, bg=CARD)
+            row.pack(fill="x", pady=(0, _px(3)))
+            tk.Label(row, text=screen, font=tkfont(12), fg=TEXT, bg=CARD).pack(side="left")
+            tk.Label(row, text=f"{r['score']['avg_fps']:.1f} fps", font=tkfont(12, "bold"), fg=TEXT, bg=CARD).pack(side="right")
+            tk.Label(row, text=preset_name(r), font=tkfont(11), fg=MUTED, bg=CARD).pack(side="right", padx=(0, _px(10)))
+        self.scene_runs_foot.configure(text=f"{count} run{'s' if count != 1 else ''}, last on {run_day(last)}.  All in Results ›")
+
     def pick_preset(self, key):
         if self.run_obj:
             return
@@ -695,6 +744,7 @@ class App(ctk.CTk):
             self.kind.configure(text="Change single settings in Test settings.  Compare all presets in Results ›", fg=MUTED)
         if not self.run_obj:
             self.run_btn.configure(text=f"▶  Run {kind}")
+        self.draw_scene_info()
 
     # ---------- account ----------
     def save_account(self):
@@ -2031,6 +2081,34 @@ def history():
                 out.append(r)
     out.sort(key=lambda r: r.get("time_utc") or r["_file"], reverse=True)
     return out
+
+
+def scene_traits(sc):
+    """What a scene puts a PC through, in plain words, from its cars, time of day and weather."""
+    out = []
+    cars = sc.get("cars") or 0
+    if cars:
+        out.append(f"{cars}-car endurance pack: hard on the CPU")
+    if str(sc.get("time", "")).lower() == "night":
+        out.append("Night: every car's headlights light the track")
+    w = str(sc.get("weather", "")).lower()
+    if w == "rain":
+        out.append("Rain: spray, wet track, puddle reflections")
+    elif w == "dry":
+        out.append("Dry: a little lighter than rain")
+    return out
+
+
+def scene_bests(runs, scene_id):
+    """Your best run on a scene for each screen test (fastest first), how many runs, and the newest one."""
+    mine = [r for r in runs if r.get("replay") == scene_id]
+    best = {}
+    for r in mine:
+        k = run_screen(r)
+        if k not in best or r["score"]["avg_fps"] > best[k]["score"]["avg_fps"]:
+            best[k] = r
+    order = sorted(best.items(), key=lambda kv: -kv[1]["score"]["avg_fps"])
+    return order, len(mine), (mine[0] if mine else None)
 
 
 def run_screen_key(r):
