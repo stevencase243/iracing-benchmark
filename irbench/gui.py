@@ -405,7 +405,17 @@ class App(ctk.CTk):
         self.chip_sub = tk.Label(cw, text="", font=tkfont(11), fg=MUTED, bg=SIDE, anchor="w")
         self.chip_sub.pack(anchor="w")
         for w in (self.chip, self.chip_avatar, cw, self.chip_name, self.chip_sub):
-            w.bind("<Button-1>", lambda e: self.go("Home"))
+            w.bind("<Button-1>", lambda e: self.toggle_account())
+
+    def toggle_account(self, show=None):
+        """Open or close the account drop-down under the name in the top right corner."""
+        m = self.account_menu
+        show = not m.winfo_ismapped() if show is None else show
+        if show:
+            m.place(relx=1.0, x=-_px(20), y=_px(78), anchor="ne")
+            m.lift()
+        else:
+            m.place_forget()
 
     def draw_icon(self, name, color):
         ic, _lb, _line, kind = self.nav[name]
@@ -449,6 +459,7 @@ class App(ctk.CTk):
             webbrowser.open(upload.PAGE_URL)
             return
         self.view = name
+        self.toggle_account(False)
         for n, (ic, lb, line, _k) in self.nav.items():
             on = n == name
             lb.configure(fg=ACCENT if on else MUTED)
@@ -505,14 +516,14 @@ class App(ctk.CTk):
         self.scene_picker = tk.Frame(pick, bg="#101a22")
         self.scene_picker.pack(anchor="w", pady=(_px(8), 0))
 
-        # account: Discord, this PC's name, the PCs that have run (the leaderboard shows the Discord name)
-        ac = self.card(left)
-        ac.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
+        # account: Discord, this PC's name, the PCs that have run (the leaderboard shows the Discord name).
+        # It drops down from the name in the top right corner.
+        ac = self.account_menu = self.card(self, width=380)
         ac.grid_columnconfigure(1, weight=1)
         self.ac_avatar = tk.Canvas(ac, width=_px(48), height=_px(48), bg=CARD, highlightthickness=0)
-        self.ac_avatar.grid(row=0, column=0, rowspan=2, padx=(_px(20), _px(16)), pady=_px(20))
+        self.ac_avatar.grid(row=0, column=0, sticky="n", padx=(_px(20), _px(14)), pady=(_px(20), 0))
         who = tk.Frame(ac, bg=CARD)
-        who.grid(row=0, column=1, rowspan=2, sticky="w")
+        who.grid(row=0, column=1, sticky="w", padx=(0, _px(20)), pady=(_px(20), 0))
         self.ac_title = tk.Label(who, text="", font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.ac_title.pack(anchor="w")
         self.ac_sub = tk.Label(who, text="", font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left",
@@ -522,14 +533,15 @@ class App(ctk.CTk):
                                     font=font(12, "bold"), fg_color="#5865F2", hover_color="#4752c4",
                                     command=self.sign_in)
         self.ac_btn.pack(anchor="w", pady=(_px(8), 0))
+        tk.Frame(ac, bg=LINE, height=1).grid(row=1, column=0, columnspan=2, sticky="ew", padx=_px(20), pady=_px(16))
         fields = tk.Frame(ac, bg=CARD)
-        fields.grid(row=0, column=2, rowspan=2, sticky="e", padx=(_px(10), _px(20)), pady=_px(16))
+        fields.grid(row=2, column=0, columnspan=2, sticky="w", padx=_px(20), pady=(0, _px(18)))
         for col, (label, attr, val, hint) in enumerate((
                 ("THIS PC'S NAME", "pc_entry", account.pc_name(), "e.g. SimRig"),)):
             f = tk.Frame(fields, bg=CARD)
             f.grid(row=0, column=col, sticky="w", padx=(0 if col == 0 else _px(12), 0))
             tk.Label(f, text=label, font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w")
-            e = ctk.CTkEntry(f, width=180, height=34, font=font(13), fg_color=CARD2, border_color=LINE,
+            e = ctk.CTkEntry(f, width=220, height=34, font=font(13), fg_color=CARD2, border_color=LINE,
                              text_color=TEXT, placeholder_text=hint)
             if val:
                 e.insert(0, val)
@@ -537,7 +549,8 @@ class App(ctk.CTk):
             e.bind("<FocusOut>", lambda ev: self.save_account())
             e.bind("<Return>", lambda ev: self.save_account())
             setattr(self, attr, e)
-        self.pcs = tk.Label(fields, text="", font=tkfont(11), fg=MUTED, bg=CARD, justify="left", anchor="w")
+        self.pcs = tk.Label(fields, text="", font=tkfont(11), fg=MUTED, bg=CARD, justify="left", anchor="w",
+                            wraplength=_px(320))
         self.pcs.grid(row=1, column=0, columnspan=2, sticky="w", pady=(_px(8), 0))
         self.show_account()
 
@@ -699,7 +712,7 @@ class App(ctk.CTk):
             self.ac_btn.configure(text="Sign in with Discord", fg_color="#5865F2", hover_color="#4752c4",
                                   text_color="#ffffff", command=self.sign_in)
         self.chip_name.configure(text=name)
-        self.chip_sub.configure(text=("● Discord · " if dc else "") + f"on {pc}", fg=MUTED)
+        self.chip_sub.configure(text=(f"● Discord · on {pc}  ▼" if dc else "Click to sign in  ▼"), fg=MUTED)
         others = sorted({r.get("pc_name") for r in history() if r.get("pc_name") and r.get("pc_name") != pc})
         self.pcs.configure(text=f"Your PCs:  {pc} (this one)" + "".join(f",  {o}" for o in others))
 
