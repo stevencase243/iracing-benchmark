@@ -34,6 +34,7 @@ ACCENT = "#ff5a1f"
 ACCENT_HOVER = "#ff7a45"
 BLUE = "#2f6fdb"
 GOOD = "#3ccf7a"
+HOT = "#ff4d4d"
 BAD = "#ff6b6b"
 PRESET_COLORS = {"Low": "#3ccf7a", "Medium": "#ff5a1f", "High": "#3b82f6", "Highest": "#a78bfa", "My settings": "#22d3ee",
                  "Custom": "#8a93a8"}
@@ -303,7 +304,6 @@ class App(ctk.CTk):
         self.facts["CARS"].configure(text=f"{sc['cars']}" if sc.get("cars") else "–")
         self.facts["LENGTH"].configure(text="3 passes of 45 s, about 5 min")
         self.facts["WEATHER"].configure(text=f"{sc.get('weather', '')}, {str(sc.get('time', '')).lower()}".strip(", "))
-        self.facts["LEAGUE BEST"].configure(text="–")
         for w in self.scene_picker.winfo_children():
             w.destroy()
         self.thumbs = []
@@ -381,7 +381,8 @@ class App(ctk.CTk):
             cell.pack(side="left", padx=_px(16))
             ic = tk.Canvas(cell, width=_px(22), height=_px(20), bg=SIDE, highlightthickness=0)
             ic.pack(pady=(_px(12), _px(2)))
-            lb = tk.Label(cell, text=name.upper(), font=tkfont(12, "bold"), fg=MUTED, bg=SIDE)
+            lb = tk.Label(cell, text=name.upper() + (" ↗" if name == "Leaderboard" else ""), font=tkfont(12, "bold"),
+                          fg=MUTED, bg=SIDE)
             lb.pack()
             line = tk.Frame(cell, bg=SIDE, height=_px(3))
             line.pack(fill="x", pady=(_px(8), 0))
@@ -486,7 +487,7 @@ class App(ctk.CTk):
         facts = tk.Frame(info, bg="#101a22")
         facts.pack(anchor="w", fill="x")
         self.facts = {}
-        for i, k in enumerate(("CARS", "LENGTH", "WEATHER", "LEAGUE BEST")):
+        for i, k in enumerate(("CARS", "LENGTH", "WEATHER")):
             f = tk.Frame(facts, bg="#101a22")
             f.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, _px(60)), pady=(0, _px(14)))
             tk.Label(f, text=k, font=tkfont(10, "bold"), fg=DIM, bg="#101a22").pack(anchor="w")
@@ -510,7 +511,7 @@ class App(ctk.CTk):
         self.ac_title = tk.Label(who, text="", font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.ac_title.pack(anchor="w")
         self.ac_sub = tk.Label(who, text="", font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left",
-                               wraplength=_px(340))
+                               wraplength=_px(230))
         self.ac_sub.pack(anchor="w")
         self.ac_btn = ctk.CTkButton(who, text="Sign in with Discord", width=170, height=32, corner_radius=8,
                                     font=font(12, "bold"), fg_color="#5865F2", hover_color="#4752c4",
@@ -569,20 +570,21 @@ class App(ctk.CTk):
                              wraplength=_px(380), cursor="hand2")
         self.kind.pack(fill="x", padx=_px(22), pady=(_px(2), 0))
         self.kind.bind("<Button-1>", lambda e: self.go("Settings"))
-        self.run_btn = ctk.CTkButton(right, text="▶  Run Medium", height=52, corner_radius=10, font=font(17, "bold"),
-                                     fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.start)
-        self.run_btn.pack(fill="x", padx=_px(22), pady=(_px(14), 0))
-        self.stop_btn = ctk.CTkButton(right, text=f"Stop   ·   {STOP_KEY} in iRacing", height=30, font=font(12),
+        runrow = tk.Frame(right, bg=CARD)            # Run and Stop share a row, so the panel fits a small window
+        runrow.pack(fill="x", padx=_px(22), pady=(_px(12), 0))
+        self.stop_btn = ctk.CTkButton(runrow, text="Stop\n" + STOP_KEY, width=110, height=52, font=font(11),
                                       fg_color=CARD2, hover_color=LINE, text_color=MUTED, state="disabled",
-                                      command=self.stop, corner_radius=8)
-        self.stop_btn.pack(fill="x", padx=_px(22), pady=(_px(8), 0))
+                                      command=self.stop, corner_radius=10)
+        self.stop_btn.pack(side="right", padx=(_px(8), 0))
+        self.run_btn = ctk.CTkButton(runrow, text="▶  Run Medium", height=52, corner_radius=10, font=font(17, "bold"),
+                                     fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.start)
+        self.run_btn.pack(side="left", fill="x", expand=True)
         self.overlay_var = tk.BooleanVar(value=True)
         ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
                       font=font(12), text_color=MUTED, progress_color=ACCENT, switch_width=36, switch_height=18,
                       fg_color=LINE, bg_color=CARD).pack(anchor="w", padx=_px(22), pady=(_px(10), 0))
-        status_box = tk.Frame(right, bg=CARD, height=_px(48))
-        status_box.pack(fill="x", padx=_px(22), pady=(_px(10), _px(4)))
-        status_box.pack_propagate(False)
+        status_box = tk.Frame(right, bg=CARD)          # grows with the message
+        status_box.pack(fill="x", padx=_px(22), pady=(_px(8), _px(4)))
         self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(12, "bold"), text_color=TEXT, wraplength=370,
                                    justify="left", anchor="sw", fg_color=CARD)
         self.status.pack(fill="both", expand=True)
@@ -594,7 +596,7 @@ class App(ctk.CTk):
 
     def preset_row(self, parent, p):
         color = pcolor(p["name"], MUTED)
-        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=48)
+        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=47)
         row.pack(fill="x", padx=_px(22), pady=(0, _px(6)))
         row.pack_propagate(False)
         inner = tk.Frame(row, bg=CARD2)
@@ -683,7 +685,7 @@ class App(ctk.CTk):
         if dc and not self.avatar_src:
             self.fetch_avatar(dc)
         if dc:
-            self.ac_title.configure(text=f"Signed in with Discord as {dc['name']}")
+            self.ac_title.configure(text=f"Signed in as {dc['name']}")
             self.ac_sub.configure(text="Your runs from every PC are tied to your Discord account.")
             self.ac_btn.configure(text="Sign out", fg_color=CARD2, hover_color=LINE, text_color=MUTED,
                                   command=self.sign_out)
@@ -833,7 +835,7 @@ class App(ctk.CTk):
         self.kind2.pack(fill="x", padx=_px(20), pady=(_px(8), 0))
         prof = tk.Frame(side, bg=CARD)
         prof.pack(fill="x", padx=_px(20), pady=(_px(8), 0))
-        for i, (t, c) in enumerate([("Load profile", self.load_profile), ("Save profile", self.save_profile)]):
+        for i, (t, c) in enumerate([("Load settings file", self.load_profile), ("Save settings file", self.save_profile)]):
             ctk.CTkButton(prof, text=t, height=30, font=font(12), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
                           command=c).grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 4, 0))
             prof.grid_columnconfigure(i, weight=1)
@@ -849,7 +851,7 @@ class App(ctk.CTk):
         self.reco_btn = ctk.CTkButton(gl, text="Recommend settings", height=34, font=font(13, "bold"), fg_color=CARD2,
                                       hover_color=LINE, text_color=TEXT, command=self.recommend)
         self.reco_btn.pack(side="left", fill="x", expand=True)
-        gk = tk.Frame(side, bg=CARD)
+        gk = self._goal_kind_row = tk.Frame(side, bg=CARD)
         gk.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
         tk.Label(gk, text="Aim for", font=tkfont(11), fg=MUTED, bg=CARD).pack(side="left")
         self.goal_kind = ctk.CTkSegmentedButton(gk, values=["Average", "1% low"], font=font(12), height=28,
@@ -860,17 +862,16 @@ class App(ctk.CTk):
         tk.Label(gk, text="1% low = steady in a pack", font=tkfont(10), fg=DIM, bg=CARD).pack(side="left", padx=(_px(8), 0))
         self.undo_btn = ctk.CTkButton(side, text="", height=28, font=font(12), fg_color="transparent",
                                       hover_color=CARD2, text_color=MUTED, command=self.undo_change)
-        self.undo_btn.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
         self.show_undo()
         ctk.CTkButton(side, text="⇄  Make replay settings match in-car", height=32, font=font(12), fg_color=CARD2,
                       hover_color=LINE, text_color=TEXT, command=self.sync_replay).pack(fill="x", padx=_px(20),
                                                                                         pady=(_px(14), 0))
-        ctk.CTkButton(side, text="Results and analysis files", height=32, font=font(12), fg_color=CARD2,
-                      hover_color=LINE, text_color=TEXT, command=self.open_results).pack(fill="x", padx=_px(20), pady=(_px(14), 0))
-        tk.Label(side, text="LOG", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(20), pady=(_px(18), _px(4)))
+        # the log is for troubleshooting: hidden until asked for
+        self.log_link = tk.Label(side, text="Show log ›", font=tkfont(11), fg=MUTED, bg=CARD, cursor="hand2")
+        self.log_link.pack(anchor="w", padx=_px(20), pady=(_px(18), _px(4)))
+        self.log_link.bind("<Button-1>", lambda e: self.toggle_log())
         self.logbox = ctk.CTkTextbox(side, font=ctk.CTkFont(family="Consolas", size=11), fg_color=BG, text_color=MUTED,
                                      corner_radius=10, wrap="word")
-        self.logbox.pack(fill="both", expand=True, padx=_px(20), pady=(0, _px(20)))
         self.logbox.configure(state="disabled")
         tk.Label(side, text="Your own iRacing settings are backed up before a run and put back after it. "
                  "Community tool, not made or endorsed by iRacing.", font=tkfont(10), fg=DIM, bg=CARD,
@@ -914,24 +915,21 @@ class App(ctk.CTk):
         self.gauge.pack(pady=(_px(8), 0))
         self.verdict = tk.Label(left, text="", font=tkfont(16, "bold"), fg=GOOD, bg=CARD)
         self.verdict.pack()
-        self.verdict_sub = tk.Label(left, text="", font=tkfont(11), fg=MUTED, bg=CARD)
+        self.verdict_sub = tk.Label(left, text="", font=tkfont(11), fg=MUTED, bg=CARD, wraplength=_px(290),
+                                    justify="center")
         self.verdict_sub.pack()
         tk.Frame(left, bg=LINE, height=1).pack(fill="x", padx=_px(20), pady=(_px(12), _px(10)))
         nums = tk.Frame(left, bg=CARD)
         nums.pack(fill="x", padx=_px(14))
         self.res_nums = {}
-        for i, k in enumerate(("You", "1% low", "League avg", "Best, same CPU")):
+        # your own numbers only: league comparisons live on the leaderboard
+        for i, k in enumerate(("1% low", "0.1% low", "CPU per frame", "GPU per frame")):
             f = tk.Frame(nums, bg=CARD)
             f.grid(row=i // 2, column=i % 2, sticky="ew", pady=(0, _px(6)))
             nums.grid_columnconfigure(i % 2, weight=1)
             tk.Label(f, text=k, font=tkfont(11), fg=MUTED, bg=CARD).pack()
-            self.res_nums[k] = tk.Label(f, text="–", font=tkfont(17, "bold"), fg=ACCENT if k == "You" else TEXT, bg=CARD)
+            self.res_nums[k] = tk.Label(f, text="–", font=tkfont(17, "bold"), fg=TEXT, bg=CARD)
             self.res_nums[k].pack()
-        self.spread_lbl = tk.Label(left, text="League runs on this scene, preset and screen", font=tkfont(11), fg=MUTED,
-                                   bg=CARD, anchor="w")
-        self.spread_lbl.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
-        self.spread = charts.Spread(left, CARD, _px(96), "#1b2a4a", "#3b82f6", ACCENT, MUTED, scale=s)
-        self.spread.pack(fill="x", padx=_px(20), pady=(_px(4), 0))
         bt = tk.Frame(left, bg=CARD)
         bt.pack(side="bottom", fill="x", padx=_px(20), pady=(0, _px(20)), before=head)   # buttons always fit
         bt.grid_columnconfigure((0, 1, 2), weight=1, uniform="bt")
@@ -1006,21 +1004,16 @@ class App(ctk.CTk):
         self.res_screen.configure(text=run_screen(r))
         self.res_sub.configure(text=f"{r.get('pc_name') or account.pc_name()} · {run_when(r)}")
         self.draw_switchers(r)
+        self.show_submit()
         self.gauge.set(sc["avg_fps"], color=pcolor(preset_name(r), ACCENT))
-        self.res_nums["You"].configure(text=f"{sc['avg_fps']:.1f}", fg=pcolor(preset_name(r), ACCENT))
-        self.res_nums["1% low"].configure(text=f"{sc.get('low1_fps') or 0:.1f}")
-        for k in ("League avg", "Best, same CPU"):
-            self.res_nums[k].configure(text="…")
-        self.verdict.configure(text="")
-        self.verdict_sub.configure(text="Looking up the league...")
-        self.spread.set([], sc["avg_fps"])
-        key = (r.get("_file"), r.get("time_utc"))
-        self._league_for = key
-
-        def work():
-            lg = upload.league(r)
-            self.q.put({"league": lg, "for": key})
-        threading.Thread(target=work, daemon=True).start()
+        self.res_nums["1% low"].configure(text=_fps(sc.get("low1_fps")))
+        self.res_nums["0.1% low"].configure(text=_fps(sc.get("low01_fps")))
+        self.res_nums["CPU per frame"].configure(text=_ms(sc.get("cpu_ms")), fg=CPU_COLOR)
+        self.res_nums["GPU per frame"].configure(text=_ms(sc.get("gpu_ms")), fg=GPU_COLOR)
+        head, why = held_back(r)
+        self.verdict.configure(text=head, fg=CPU_COLOR if head.startswith("CPU") else GPU_COLOR if head.startswith("GPU")
+                               else MUTED)
+        self.verdict_sub.configure(text=why)
         # compare: latest run of each preset on this scene and screen test
         mode = run_screen_key(r)
         latest = {}
@@ -1094,37 +1087,6 @@ class App(ctk.CTk):
             self.result = pick
             self.refresh_results()
 
-    def show_league(self, s):
-        if s.get("for") != getattr(self, "_league_for", None) or not self.result:
-            return
-        lg, you = s.get("league"), self.result["score"]["avg_fps"]
-        if not lg or not lg.get("n"):
-            self.verdict.configure(text="")
-            self.verdict_sub.configure(text="No league results on this test yet." if lg else
-                                       "League numbers aren't available right now.")
-            for k in ("League avg", "Best, same CPU"):
-                self.res_nums[k].configure(text="–")
-            return
-        vals = [v for v in lg["values"] if v]
-        if len(vals) <= 1:
-            self.verdict.configure(text="First on this test", fg=GOOD)
-            self.verdict_sub.configure(text="No one else has a result here yet.")
-            self.res_nums["League avg"].configure(text=f"{lg['avg']:.1f}" if lg.get("avg") else "–")
-            b = lg.get("best_same_cpu")
-            self.res_nums["Best, same CPU"].configure(text=f"{b:.1f}" if b else "–")
-            self.spread.set(vals, you)
-            return
-        faster = sum(1 for v in vals if v < you) / len(vals) * 100 if vals else 0
-        above = you >= (lg.get("avg") or 0)
-        self.verdict.configure(text="Above league average" if above else "Below league average", fg=GOOD if above else ACCENT)
-        self.verdict_sub.configure(text=f"Faster than {faster:.0f}% of {len(vals)} league result{'s' if len(vals) != 1 else ''}")
-        self.res_nums["League avg"].configure(text=f"{lg['avg']:.1f}" if lg.get("avg") else "–")
-        b = lg.get("best_same_cpu")
-        self.res_nums["Best, same CPU"].configure(text=f"{b:.1f}" if b else "–")
-        self.spread.set(vals, you)
-        if lg.get("best") and self.result.get("replay") == self.scene["id"]:
-            self.facts["LEAGUE BEST"].configure(text=f"{lg['best']:.1f} fps")
-
     def toggle_line(self, name):
         self.hidden ^= {name}
         self.refresh_results()
@@ -1169,7 +1131,7 @@ class App(ctk.CTk):
                 lb.configure(cursor="hand2")
 
     def open_run(self, r):
-        """Make a run the selected one on Results (its gauge, load chart and league numbers)."""
+        """Make a run the selected one on Results (its gauge, numbers and load chart)."""
         if not self.run_obj:
             self.result = r
             self.refresh_results()
@@ -1263,7 +1225,7 @@ class App(ctk.CTk):
     def show_run(self, r, startup=False):
         """Show a saved run: its score, and its scene, screen test and settings loaded into the window."""
         self.result = r
-        self.submit_btn.configure(state="normal", text="Submit to leaderboard")
+        self.show_submit()
         sc_obj = next((x for x in self.scenes if x["id"] == r.get("replay")), None)
         if sc_obj:
             self.scene = sc_obj
@@ -1424,13 +1386,13 @@ class App(ctk.CTk):
     def save_profile(self):
         PROFILES.mkdir(parents=True, exist_ok=True)
         f = filedialog.asksaveasfilename(initialdir=PROFILES, defaultextension=".json",
-                                         filetypes=[("Benchmark profile", "*.json")])
+                                         filetypes=[("Benchmark settings", "*.json")])
         if f:
             json.dump({"base": self.base["key"], "settings": self.current()}, open(f, "w"), indent=1)
-            self.log(f"Saved profile {f}")
+            self.log(f"Saved settings file {f}")
 
     def load_profile(self):
-        f = filedialog.askopenfilename(initialdir=PROFILES, filetypes=[("Benchmark profile", "*.json")])
+        f = filedialog.askopenfilename(initialdir=PROFILES, filetypes=[("Benchmark settings", "*.json")])
         if f:
             d = json.load(open(f))
             self.base = presets.load(d.get("base", "medium"))
@@ -1448,11 +1410,20 @@ class App(ctk.CTk):
               ("Done:", 1.0, "Done.")]
 
     def set_status(self, text):
-        """The line above the progress bar: at most 3 lines (about 100 characters); the full text is in the log."""
+        """The message above the progress bar, whole (the box grows to fit). Problems show in the warning colour."""
         text = str(text)
-        if len(text) > 100:
-            text = text[:97].rsplit(" ", 1)[0] + "... (see log)"
-        self.status.configure(text=text)
+        if len(text) > 260:
+            text = text[:257].rsplit(" ", 1)[0] + "... (see Settings, Show log)"
+        bad = text.startswith(("Problem", "Couldn't", "Please close", "Doesn't fit"))
+        self.status.configure(text=text, text_color=HOT if bad else TEXT)
+
+    def toggle_log(self):
+        if self.logbox.winfo_manager():
+            self.logbox.pack_forget()
+            self.log_link.configure(text="Show log ›")
+        else:
+            self.logbox.pack(fill="both", expand=True, padx=_px(20), pady=(0, _px(20)), after=self.log_link)
+            self.log_link.configure(text="Hide log ‹")
 
     def log(self, msg):
         self.logbox.configure(state="normal")
@@ -1596,9 +1567,6 @@ class App(ctk.CTk):
         try:
             while True:
                 s = self.q.get_nowait()
-                if "league" in s:
-                    self.show_league(s)
-                    continue
                 if "login" in s:
                     self.signed_in(s)
                     continue
@@ -1630,7 +1598,7 @@ class App(ctk.CTk):
                     self.result = s["result"]
                     self.bar.set(1)
                     self.set_status("Done. Submit your result if you'd like to share it.")
-                    self.submit_btn.configure(state="normal", text="Submit to leaderboard")
+                    self.show_submit()
                     self.load_estimator()
                     self.show_presets()
                     self.go("Results")
@@ -1843,10 +1811,12 @@ class App(ctk.CTk):
         self.refresh_own(say=False)
 
     def show_undo(self):
+        """The Undo button, only while there's a settings change of ours to take back (no empty gap otherwise)."""
         if engine.LAST_CHANGE.exists():
             self.undo_btn.configure(text="↺  Undo my last settings change", state="normal")
+            self.undo_btn.pack(fill="x", padx=_px(20), pady=(_px(6), 0), after=self._goal_kind_row)
         else:
-            self.undo_btn.configure(text="", state="disabled")
+            self.undo_btn.pack_forget()
 
     def undo_change(self):
         if not engine.LAST_CHANGE.exists() or self.own_busy():
@@ -1903,7 +1873,30 @@ class App(ctk.CTk):
         self.log(msg)
         self.set_status(msg)
         if ok:
-            self.submit_btn.configure(state="disabled", text="Submitted ✓")
+            mark_submitted(self.result)
+            self.show_submit()
+
+    def show_submit(self):
+        """Submit, or Submitted ✓ for a run already sent (remembered in its result file)."""
+        done = bool((self.result or {}).get("_submitted"))
+        self.submit_btn.configure(state="disabled" if done or not self.result else "normal",
+                                  text="Submitted ✓" if done else "Submit to leaderboard")
+
+
+def mark_submitted(r):
+    """Remember in the run's own file that it went to the leaderboard, so Submit stays done for good.
+    The key starts with _ so it is never sent."""
+    import datetime
+    r["_submitted"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    f = r.get("_file")
+    if not f:
+        return
+    try:
+        saved = json.loads(Path(f).read_text())
+        saved["_submitted"] = r["_submitted"]
+        Path(f).write_text(json.dumps(saved, indent=1))
+    except (OSError, ValueError):
+        pass
 
 
 def history():
@@ -1973,6 +1966,29 @@ def run_day(r):
     except (KeyError, ValueError):
         return run_when(r)
     return "today" if t.date() == datetime.now().date() else f"{t:%b} {t.day}"
+
+
+def _fps(v):
+    return f"{v:.1f} fps" if v else "–"
+
+
+def _ms(v):
+    return f"{v:.1f} ms" if v else "–"
+
+
+def held_back(r):
+    """('CPU limited', why) in plain words: which part set the frame rate, with the numbers that show it."""
+    sc = r.get("score") or {}
+    cpu, gpu = sc.get("cpu_ms"), sc.get("gpu_ms")
+    who = limited_by(r)
+    if who == "–" or not (cpu and gpu):
+        return "", ""
+    vals = [p.get("gpu_bound_pct") for p in r.get("passes", []) if p.get("gpu_bound_pct") is not None]
+    import statistics
+    share = statistics.median(vals) if who == "GPU" else 100 - statistics.median(vals)
+    part = "processor" if who == "CPU" else "graphics card"
+    return (f"{who} limited",
+            f"The {part} set the pace on {share:.0f}% of frames ({cpu:.1f} ms CPU vs {gpu:.1f} ms GPU per frame).")
 
 
 def limited_by(r):
