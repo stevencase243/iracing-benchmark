@@ -344,20 +344,21 @@ class App(ctk.CTk):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
         self.views = {}
-        for name in ("Home", "Results", "Tune", "Settings"):
+        for name in ("Home", "Results", "Tune", "Graphics", "App"):
             f = tk.Frame(body, bg=BG)
             f.grid(row=0, column=0, sticky="nsew", padx=_px(28), pady=(_px(22), _px(18)))
             self.views[name] = f
         self.build_home(self.views["Home"])
         self.build_results(self.views["Results"])
-        self.build_settings(self.views["Settings"])
+        self.build_settings(self.views["Graphics"])
+        self.build_app(self.views["App"])
         from .sweep_gui import SweepPage
         self.sweep_page = SweepPage(self.views["Tune"], self)
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Leaderboard", "board"),
-           ("Settings", "gear")]
+    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Graphics", "screen"),
+           ("Leaderboard", "board"), ("App", "gear")]
 
     def build_header(self):
         bar = tk.Frame(self, bg=SIDE, height=_px(74))
@@ -425,6 +426,10 @@ class App(ctk.CTk):
             ic.create_polygon(5 * p, 2 * p, 17 * p, 2 * p, 16 * p, 9 * p, 11 * p, 12 * p, 6 * p, 9 * p, fill=color, outline="")
             ic.create_rectangle(10 * p, 12 * p, 12 * p, 16 * p, fill=color, outline="")
             ic.create_rectangle(7 * p, 16 * p, 15 * p, 18 * p, fill=color, outline="")
+        elif kind == "screen":         # a monitor on a stand
+            ic.create_rectangle(2 * p, 2 * p, 20 * p, 14 * p, outline=color, width=2 * p)
+            ic.create_rectangle(10 * p, 14 * p, 12 * p, 17 * p, fill=color, outline="")
+            ic.create_rectangle(6 * p, 17 * p, 16 * p, 19 * p, fill=color, outline="")
         else:
             ic.create_oval(5 * p, 4 * p, 17 * p, 16 * p, outline=color, width=2.5 * p)
             for a in range(0, 360, 45):
@@ -454,7 +459,7 @@ class App(ctk.CTk):
             self.sweep_page.refresh()
         if name == "Results":
             self.refresh_results()
-        elif name == "Settings" and not getattr(self, "settings_shown", False):
+        elif name == "Graphics" and not getattr(self, "settings_shown", False):
             self.settings_shown = True
             self.show_page(self.page if getattr(self, "page", None) else "Main")
 
@@ -568,7 +573,7 @@ class App(ctk.CTk):
         self.kind = tk.Label(right, text="", font=tkfont(11), fg=MUTED, bg=CARD, anchor="w", justify="left",
                              wraplength=_px(380), cursor="hand2")
         self.kind.pack(fill="x", padx=_px(22), pady=(_px(2), 0))
-        self.kind.bind("<Button-1>", lambda e: self.go("Settings"))
+        self.kind.bind("<Button-1>", lambda e: self.go("Graphics"))
         runrow = tk.Frame(right, bg=CARD)            # Run and Stop share a row, so the panel fits a small window
         runrow.pack(fill="x", padx=_px(22), pady=(_px(12), 0))
         self.stop_btn = ctk.CTkButton(runrow, text="Stop\n" + STOP_KEY, width=110, height=52, font=font(11),
@@ -653,13 +658,13 @@ class App(ctk.CTk):
         n = self.n_changed()
         if self.base["key"] == presets.MINE:
             self.kind.configure(text="Your own settings, read from your iRacing file (it's never changed)"
-                                     + (f", with {n} changed in Settings" if n else "") +
+                                     + (f", with {n} changed in Graphics" if n else "") +
                                      ". Listed as Custom on the leaderboard.", fg=pcolor("My settings"))
         elif kind == "Custom":
             self.kind.configure(text=f"Custom: {n} setting{'s' if n != 1 else ''} changed from {self.base['name']} in "
-                                     "Settings. Listed as Custom on the leaderboard.", fg=ACCENT)
+                                     "Graphics. Listed as Custom on the leaderboard.", fg=ACCENT)
         else:
-            self.kind.configure(text="Change single settings in Settings.  Compare all presets in Results ›", fg=MUTED)
+            self.kind.configure(text="Change single settings in Graphics.  Compare all presets in Results ›", fg=MUTED)
         if not self.run_obj:
             self.run_btn.configure(text=f"▶  Run {kind}")
 
@@ -844,16 +849,68 @@ class App(ctk.CTk):
         ctk.CTkButton(side, text="⇄  Make replay settings match in-car", height=32, font=font(12), fg_color=CARD2,
                       hover_color=LINE, text_color=TEXT, command=self.sync_replay).pack(fill="x", padx=_px(20),
                                                                                         pady=(_px(14), 0))
-        # the log is for troubleshooting: hidden until asked for
-        self.log_link = tk.Label(side, text="Show log ›", font=tkfont(11), fg=MUTED, bg=CARD, cursor="hand2")
-        self.log_link.pack(anchor="w", padx=_px(20), pady=(_px(18), _px(4)))
-        self.log_link.bind("<Button-1>", lambda e: self.toggle_log())
-        self.logbox = ctk.CTkTextbox(side, font=ctk.CTkFont(family="Consolas", size=11), fg_color=BG, text_color=MUTED,
-                                     corner_radius=10, wrap="word")
-        self.logbox.configure(state="disabled")
         tk.Label(side, text="Your own iRacing settings are backed up before a run and put back after it. "
                  "Community tool, not made or endorsed by iRacing.", font=tkfont(10), fg=DIM, bg=CARD,
                  wraplength=_px(310), justify="left").pack(side="bottom", anchor="w", padx=_px(20), pady=(0, _px(14)))
+
+    # ---------- App ----------
+    def build_app(self, page):
+        """Settings for the app itself, kept apart from the benchmark's graphics settings."""
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(0, weight=1)
+        left = tk.Frame(page, bg=BG)
+        left.grid(row=0, column=0, sticky="nsew")
+        tk.Label(left, text="App settings", font=tkfont(22, "bold"), fg=TEXT, bg=BG).pack(anchor="w")
+        tk.Label(left, text="How the app finds iRacing and keeps its files. iRacing's graphics are on the Graphics page.",
+                 font=tkfont(12), fg=MUTED, bg=BG).pack(anchor="w", pady=(0, _px(14)))
+
+        def row(title, sub, btn, cmd):
+            c = self.card(left)
+            c.pack(fill="x", pady=(0, _px(10)))
+            c.grid_columnconfigure(0, weight=1)
+            tk.Label(c, text=title, font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w").grid(
+                row=0, column=0, sticky="w", padx=_px(20), pady=(_px(14), 0))
+            lb = tk.Label(c, text=sub, font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left",
+                          wraplength=_px(620))
+            lb.grid(row=1, column=0, sticky="w", padx=_px(20), pady=(_px(2), _px(14)))
+            ctk.CTkButton(c, text=btn, width=170, height=34, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
+                          text_color=TEXT, command=cmd).grid(row=0, column=1, rowspan=2, padx=_px(20))
+            return lb
+
+        self.app_folder = row("iRacing folder", "", "Change folder", self.change_iracing_folder)
+        row("Results and analysis files", f"Every run's result and analysis zip: {engine.RESULTS}",
+            "Open folder", self.open_results)
+        row("Backups of your settings", "Your own iRacing settings are copied here before every run, "
+            "and the first run keeps ORIGINAL_ copies that are never overwritten.", "Open folder", self.open_backups)
+        tk.Label(left, text=f"iRacing Benchmark {engine.__version__}.  Community tool, not made or endorsed by iRacing.",
+                 font=tkfont(11), fg=DIM, bg=BG).pack(anchor="w", pady=(_px(6), 0))
+        self.show_app_folder()
+
+        side = self.card(page, width=460)
+        side.grid(row=0, column=1, sticky="nsew", padx=(_px(20), 0))
+        side.pack_propagate(False)
+        tk.Label(side, text="LOG", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(20), pady=(_px(20), 0))
+        tk.Label(side, text="What the app did this session. Useful if something goes wrong.", font=tkfont(11),
+                 fg=MUTED, bg=CARD).pack(anchor="w", padx=_px(20), pady=(0, _px(8)))
+        self.logbox = ctk.CTkTextbox(side, font=ctk.CTkFont(family="Consolas", size=11), fg_color=BG, text_color=MUTED,
+                                     corner_radius=10, wrap="word")
+        self.logbox.pack(fill="both", expand=True, padx=_px(20), pady=(0, _px(20)))
+        self.logbox.configure(state="disabled")
+
+    def show_app_folder(self):
+        if inifile.found():
+            self.app_folder.configure(text=f"Using {inifile.iracing_folder()}", fg=MUTED)
+        else:
+            self.app_folder.configure(text="Not found yet. Pick the folder that holds rendererDX11Monitor.ini.", fg=HOT)
+
+    def change_iracing_folder(self):
+        self.pick_iracing_folder()
+        self.show_app_folder()
+
+    def open_backups(self):
+        d = engine.BACKUPS
+        d.mkdir(parents=True, exist_ok=True)
+        os.startfile(d)
 
     # ---------- Results ----------
     def build_results(self, page):
@@ -1416,17 +1473,9 @@ class App(ctk.CTk):
         """The message above the progress bar, whole (the box grows to fit). Problems show in the warning colour."""
         text = str(text)
         if len(text) > 260:
-            text = text[:257].rsplit(" ", 1)[0] + "... (see Settings, Show log)"
+            text = text[:257].rsplit(" ", 1)[0] + "... (see App, Log)"
         bad = text.startswith(("Problem", "Couldn't", "Please close", "Doesn't fit"))
         self.status.configure(text=text, text_color=HOT if bad else TEXT)
-
-    def toggle_log(self):
-        if self.logbox.winfo_manager():
-            self.logbox.pack_forget()
-            self.log_link.configure(text="Show log ›")
-        else:
-            self.logbox.pack(fill="both", expand=True, padx=_px(20), pady=(0, _px(20)), after=self.log_link)
-            self.log_link.configure(text="Hide log ‹")
 
     def log(self, msg):
         self.logbox.configure(state="normal")
@@ -1444,6 +1493,9 @@ class App(ctk.CTk):
                             "Couldn't find iRacing's settings (rendererDX11Monitor.ini) in your Documents folder.\n\n"
                             "Pick the iRacing folder that holds it. It's usually Documents\\iRacing, which can be "
                             "inside OneDrive. Start iRacing once first if it has never run on this PC.", parent=self)
+        return self.pick_iracing_folder()
+
+    def pick_iracing_folder(self):
         while True:
             d = filedialog.askdirectory(parent=self, title="Pick your iRacing folder (the one with rendererDX11Monitor.ini)",
                                         initialdir=str(inifile.iracing_folder().parent))
