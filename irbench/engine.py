@@ -671,7 +671,7 @@ class Run:
         before_full = sysinfo.process_snapshot()
         self.wait(2)
         try:
-            sim = self.play(self.seconds, f"{stem}_sim.csv")
+            sim = self.play(self.seconds + frames.SETTLE_S, f"{stem}_sim.csv")   # its first seconds don't count
         finally:
             subprocess.run(["taskkill", "/PID", str(pm.pid)], capture_output=True, creationflags=NO_WINDOW)
             try:
@@ -682,22 +682,23 @@ class Run:
             if self.sampler:
                 self.sampler.stop(apps)
         after = sysinfo.process_cpu()
-        sysinfo.write_process_table(before_full, sysinfo.process_snapshot(), self.seconds + 2,
+        sysinfo.write_process_table(before_full, sysinfo.process_snapshot(), self.seconds + frames.SETTLE_S + 2,
                                     os.cpu_count() or 1, f"{stem}_processes.csv")
-        res = frames.summarise(f"{stem}.csv")
+        window = frames.play_window(f"{stem}_sim.csv")     # only the replay playing, past its first seconds
+        res = frames.summarise(f"{stem}.csv", window=window)
         if self.vr:
             # In VR the frames go to the headset; PresentMon may only see the desktop mirror window. Trust it
             # only when it agrees with iRacing's own counter, else score from that counter.
             ir = (sim or {}).get("FrameRate")
             if not res or not ir or abs(res["avg_fps"] - ir) > 0.1 * ir:
-                pm_res, res = res, frames.from_sim(f"{stem}_sim.csv")
+                pm_res, res = res, frames.from_sim(f"{stem}_sim.csv", window)
                 if not res:
                     raise BenchError("Couldn't read the frame rate from iRacing during the VR test.")
                 if pm_res:
                     res["presentmon_avg_fps"] = pm_res["avg_fps"]
                 # the headset caps fps, so frame work (share of each frame the CPU / GPU are busy) is what
                 # shows a setting's cost; it comes from iRacing's own counters here
-                work = frames.work_from_sim(f"{stem}_sim.csv")
+                work = frames.work_from_sim(f"{stem}_sim.csv", window)
                 if work:
                     res.update(cpu_ms=work["cpu_ms"], gpu_ms=work["gpu_ms"], work_p99_ms=work["work_p99_ms"])
                     res["work_source"] = "iracing_counters"
@@ -709,7 +710,7 @@ class Run:
         else:
             res["work_source"] = "presentmon"
         res.update(pc=sysmon.summarise(stem), iracing_counters=sim,
-                   background=sysinfo.background(before, after, self.seconds + 2, os.cpu_count() or 1))
+                   background=sysinfo.background(before, after, self.seconds + frames.SETTLE_S + 2, os.cpu_count() or 1))
         return res
 
     # ---------- main ----------

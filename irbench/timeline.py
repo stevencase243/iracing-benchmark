@@ -3,19 +3,20 @@
 Built from one measured pass (the one with the median average fps): PresentMon's frames, and iRacing's own
 counters sampled 10 times a second (CPU main thread load, GPU load, track position). Binned to half a second."""
 import csv
-import ctypes
+import math
 import io
 import statistics
 import zipfile
 from pathlib import Path
 
+from .frames import SETTLE_S
+
 DT = 0.5
 
 
 def _qpc_freq():
-    f = ctypes.c_longlong()
-    ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
-    return f.value or 10_000_000
+    from .frames import qpc_freq
+    return qpc_freq()
 
 
 def _reader(source):
@@ -97,14 +98,18 @@ def _one(sim_text, pm_text, perf_text=None, gpu_text=None):
     rows = [r for r in csv.DictReader(io.StringIO(sim_text)) if _num(r.get("qpc"))]
     if len(rows) < 20:
         return None
-    t0 = _num(rows[0]["qpc"])
+    first = _num(rows[0]["qpc"])
+    # start where the pass is scored: SETTLE_S after the replay starts moving (as frames.play_window)
+    t0 = next((_num(a["qpc"]) for a, b in zip(rows, rows[1:]) if a.get("ReplayFrameNum") != b.get("ReplayFrameNum")),
+              first) + SETTLE_S * freq
+    lead = LEAD + (t0 - first) / freq     # the PC logs start LEAD seconds before the sim log
     t_end = (_num(rows[-1]["qpc"]) - t0) / freq
     nb = int(t_end / DT)
     if nb < 10:
         return None
     acc = {k: [[] for _ in range(nb)] for k in ("cpu", "gpu", "pos", "ir")}
     for r in rows:
-        b = int((_num(r["qpc"]) - t0) / freq / DT)
+        b = math.floor((_num(r["qpc"]) - t0) / freq / DT)
         if 0 <= b < nb:
             for k, col, scale in (("cpu", "CpuUsageFG", 100), ("gpu", "GpuUsage", 100), ("pos", "LapDistPct", 1),
                                   ("ir", "FrameRate", 1)):
@@ -120,7 +125,7 @@ def _one(sim_text, pm_text, perf_text=None, gpu_text=None):
             q = _num(r.get("TimeInQPC"))
             if q is None:
                 continue
-            b = int((q - t0) / freq / DT)
+            b = math.floor((q - t0) / freq / DT)   # floor: a frame just before the start is not bin 0
             if 0 <= b < nb:
                 frames[b] += 1
                 have_pm = True
@@ -131,11 +136,11 @@ def _one(sim_text, pm_text, perf_text=None, gpu_text=None):
     if have_pm and statistics.mean([f for f in fps if f] or [0]) < 0.5 * statistics.mean([x for x in ir if x] or [1]):
         fps = ir
     def spread(samples, step):
-        """Put (t, value) samples, which start LEAD seconds before the replay, into the bins."""
+        """Put (t, value) samples, which start `lead` seconds before the chart, into the bins."""
         out = [None] * nb
         for t, v in samples:
-            t -= LEAD
-            for b in range(int(t / DT), int((t + step) / DT)):
+            t -= lead
+            for b in range(math.floor(t / DT), math.floor((t + step) / DT)):
                 if 0 <= b < nb:
                     out[b] = round(v, 1)
         last = None                     # the logs don't always keep their pace: carry the last value on
@@ -144,14 +149,18 @@ def _one(sim_text, pm_text, perf_text=None, gpu_text=None):
         return out
     cpu = spread(_main_thread(perf_text), 1.0) if perf_text else [None] * nb
     gpu = spread(_gpu_load(gpu_text), 0.5) if gpu_text else [None] * nb
-    return {"dt": DT, "fps": fps, "cpu": cpu, "gpu": gpu,
+    return {"dt": DT, "settle": SETTLE_S, "fps": fps, "cpu": cpu, "gpu": gpu,
             "pos": [round(statistics.mean(x), 4) if x else None for x in acc["pos"]]}
 
 
 def for_result(r):
     """A saved result's timeline: stored in it (new runs), else rebuilt from its analysis zip."""
-    if r.get("timeline"):
-        return r["timeline"]
+    tl = r.get("timeline")
+    if tl:
+        if "settle" not in tl:          # stored by an older version: drop its first seconds, as new runs do
+            k = int(SETTLE_S / (tl.get("dt") or DT))
+            tl = {key: (v[k:] if isinstance(v, list) else v) for key, v in tl.items()}
+        return tl
     f = r.get("_file")
     if not f:
         return None

@@ -1,6 +1,43 @@
-"""Summarise a PresentMon capture of iRacing (frame times, CPU and GPU time per frame)."""
+"""Summarise a PresentMon capture of iRacing (frame times, CPU and GPU time per frame).
+
+A pass is scored only over its play window (see play_window): the paused frames before the replay plays and
+its first seconds, while the scene catches up and the frame rate is far above normal, are left out."""
 import csv
+import ctypes
 import statistics
+
+SETTLE_S = 3.0      # seconds left out at the start of each pass, once the replay plays
+
+
+def qpc_freq():
+    f = ctypes.c_longlong()
+    try:
+        ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
+    except AttributeError:          # not Windows (tests)
+        pass
+    return f.value or 10_000_000
+
+
+def play_window(sim_path, settle=SETTLE_S):
+    """(start, end) in QPC ticks of the part of a pass that counts: from `settle` seconds after the replay
+    starts playing (its frame number first moves) to the end of the sim log. None if the log doesn't show it
+    (older logs, tests), and then nothing is trimmed."""
+    try:
+        with open(sim_path, newline="", encoding="utf-8") as f:
+            rows = [(_f(r, "qpc"), r.get("ReplayFrameNum")) for r in csv.DictReader(f)]
+    except OSError:
+        return None
+    rows = [(q, n) for q, n in rows if q is not None and n not in (None, "")]
+    start = next((rows[i][0] for i in range(len(rows) - 1) if rows[i + 1][1] != rows[i][1]), None)
+    if start is None:
+        return None
+    start += settle * qpc_freq()
+    end = rows[-1][0]
+    return (start, end) if end > start else None
+
+
+def _inside(q, window):
+    return window is None or (q is not None and window[0] <= q <= window[1])
 
 
 def _f(row, *names):
@@ -20,11 +57,14 @@ def worst_mean(values, frac):
     return statistics.mean(worst[: max(1, int(len(worst) * frac))])
 
 
-def summarise(path, target=45.0):
+def summarise(path, target=45.0, window=None):
+    """Frame stats over the frames presented inside `window` (QPC ticks, see play_window), or all of them."""
     frames, gpu, cpu = [], [], []
     with open(path, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             if "iracingsim" not in (row.get("Application") or "").lower():
+                continue
+            if not _inside(_f(row, "TimeInQPC"), window):
                 continue
             ft = _f(row, "MsBetweenPresents", "FrameTime")
             if not ft or ft <= 0:
@@ -56,12 +96,14 @@ def summarise(path, target=45.0):
     }
 
 
-def from_sim(path):
+def from_sim(path, window=None):
     """fps from iRacing's own FrameRate counter (sampled 10 times a second), for VR runs where PresentMon
     may only see the desktop mirror window. The lows are the worst samples, so coarser than PresentMon's."""
     vals = []
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
+            if not _inside(_f(row, "qpc"), window):
+                continue
             try:
                 v = float(row.get("FrameRate") or 0)
             except ValueError:
@@ -102,13 +144,15 @@ def longest_stall_s(path, floor=25.0, share=0.5):
     return round(longest / 10, 1)
 
 
-def work_from_sim(path):
+def work_from_sim(path, window=None):
     """CPU and GPU work per frame from iRacing's own counters (sampled 10 times a second). They are the share
     of the frame each one is busy, so they still show a setting's cost when the VR headset caps the frame rate.
     Returns {cpu_ms, gpu_ms, work_ms, work_p99_ms, samples}, or None with fewer than 20 usable samples."""
     cpu, gpu = [], []
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
+            if not _inside(_f(row, "qpc"), window):
+                continue
             try:
                 fps = float(row.get("FrameRate") or 0)
                 c, g = float(row.get("CpuUsageFG") or 0), float(row.get("GpuUsage") or 0)
