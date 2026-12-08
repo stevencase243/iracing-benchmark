@@ -1978,6 +1978,17 @@ def mark_submitted(r):
         pass
 
 
+
+def worst_case_note(parent, bg, wrap):
+    """The fps goal is set against the benchmark replay, which is close to the hardest race iRacing gives a PC."""
+    box = tk.Frame(parent, bg=bg)
+    tk.Label(box, text="WORST CASE", font=tkfont(10, "bold"), fg="#f5b942", bg=bg, anchor="w").pack(fill="x")
+    tk.Label(box, text="Your goal is measured on the benchmark replay: 60 cars, multiclass, in a big "
+             "endurance race. That's about as hard as iRacing gets. In a normal official race you'll usually be "
+             "well above it.", font=tkfont(11), fg=MUTED, bg=bg, anchor="w", justify="left",
+             wraplength=_px(wrap)).pack(fill="x")
+    return box
+
 def history():
     """Saved results, newest first."""
     out = []
@@ -2260,6 +2271,7 @@ class RecoWindow(ctk.CTkToplevel):
         what = "1% low" if p["target"] == "low" else "average"
         ctk.CTkLabel(self.body, text=f"Settings for {p['goal']:.0f} fps ({what})", font=font(22, "bold"),
                      text_color=TEXT).pack(anchor="w", pady=(20, 0), **pad)
+        worst_case_note(self.body, CARD, 600).pack(anchor="w", pady=(6, 0), **pad)
         t = p.get("tested")
         if t:
             sc = t["score"]

@@ -227,7 +227,8 @@ class SweepPage:
         ctk.CTkLabel(left, text="Hit my fps goal", font=G.font(20, "bold"), text_color=G.TEXT).pack(pady=(14, 2), **pad)
         ctk.CTkLabel(left, text="Changes from your own iRacing settings to reach the goal, with the fps each one "
                      "should give. You can test them before anything is changed.", font=G.font(12),
-                     text_color=G.MUTED, wraplength=310, justify="left").pack(pady=(0, 10), **pad)
+                     text_color=G.MUTED, wraplength=310, justify="left").pack(pady=(0, 8), **pad)
+        G.worst_case_note(left, G.CARD, 300).pack(fill="x", padx=18, pady=(0, 10))
         btn = self.app.build_goal(left, G.CARD)
         btn.configure(command=self.recommend)
         # 2. measuring every setting on this PC, for exact numbers
