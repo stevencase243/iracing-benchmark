@@ -222,6 +222,7 @@ class SweepPage:
                                       scrollbar_button_hover_color=G.LINE)
         left.grid(row=0, column=0, sticky="nsw", padx=(0, 18))
         pad = dict(padx=18, anchor="w")
+        self.app.mode_banner(left, test=False).pack(fill="x", padx=18, pady=(14, 0))
         # 1. the goal, and the quick way to it
         ctk.CTkLabel(left, text="Hit my fps goal", font=G.font(20, "bold"), text_color=G.TEXT).pack(pady=(14, 2), **pad)
         ctk.CTkLabel(left, text="Changes from your own iRacing settings to reach the goal, with the fps each one "

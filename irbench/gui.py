@@ -344,20 +344,20 @@ class App(ctk.CTk):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
         self.views = {}
-        for name in ("Home", "Results", "Tune", "Graphics", "App"):
+        for name in ("Home", "Results", "Tune", "Test settings", "App"):
             f = tk.Frame(body, bg=BG)
             f.grid(row=0, column=0, sticky="nsew", padx=_px(28), pady=(_px(22), _px(18)))
             self.views[name] = f
         self.build_home(self.views["Home"])
         self.build_results(self.views["Results"])
-        self.build_settings(self.views["Graphics"])
+        self.build_settings(self.views["Test settings"])
         self.build_app(self.views["App"])
         from .sweep_gui import SweepPage
         self.sweep_page = SweepPage(self.views["Tune"], self)
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Graphics", "screen"),
+    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Test settings", "screen"),
            ("Leaderboard", "board"), ("App", "gear")]
 
     def build_header(self):
@@ -459,7 +459,7 @@ class App(ctk.CTk):
             self.sweep_page.refresh()
         if name == "Results":
             self.refresh_results()
-        elif name == "Graphics" and not getattr(self, "settings_shown", False):
+        elif name == "Test settings" and not getattr(self, "settings_shown", False):
             self.settings_shown = True
             self.show_page(self.page if getattr(self, "page", None) else "Main")
 
@@ -573,7 +573,7 @@ class App(ctk.CTk):
         self.kind = tk.Label(right, text="", font=tkfont(11), fg=MUTED, bg=CARD, anchor="w", justify="left",
                              wraplength=_px(380), cursor="hand2")
         self.kind.pack(fill="x", padx=_px(22), pady=(_px(2), 0))
-        self.kind.bind("<Button-1>", lambda e: self.go("Graphics"))
+        self.kind.bind("<Button-1>", lambda e: self.go("Test settings"))
         runrow = tk.Frame(right, bg=CARD)            # Run and Stop share a row, so the panel fits a small window
         runrow.pack(fill="x", padx=_px(22), pady=(_px(12), 0))
         self.stop_btn = ctk.CTkButton(runrow, text="Stop\n" + STOP_KEY, width=110, height=52, font=font(11),
@@ -658,13 +658,13 @@ class App(ctk.CTk):
         n = self.n_changed()
         if self.base["key"] == presets.MINE:
             self.kind.configure(text="Your own settings, read from your iRacing file (it's never changed)"
-                                     + (f", with {n} changed in Graphics" if n else "") +
+                                     + (f", with {n} changed in Test settings" if n else "") +
                                      ". Listed as Custom on the leaderboard.", fg=pcolor("My settings"))
         elif kind == "Custom":
             self.kind.configure(text=f"Custom: {n} setting{'s' if n != 1 else ''} changed from {self.base['name']} in "
-                                     "Graphics. Listed as Custom on the leaderboard.", fg=ACCENT)
+                                     "Test settings. Listed as Custom on the leaderboard.", fg=ACCENT)
         else:
-            self.kind.configure(text="Change single settings in Graphics.  Compare all presets in Results ›", fg=MUTED)
+            self.kind.configure(text="Change single settings in Test settings.  Compare all presets in Results ›", fg=MUTED)
         if not self.run_obj:
             self.run_btn.configure(text=f"▶  Run {kind}")
 
@@ -772,6 +772,33 @@ class App(ctk.CTk):
         self.avatar_src, self.avatar_cache = None, {}
         self.show_account()
 
+    TEST_BLUE = "#4f8cff"
+
+    def mode_banner(self, parent, test):
+        """The strip that says whether a page only sets up test runs or changes the settings you race with."""
+        color = self.TEST_BLUE if test else ACCENT
+        box = tk.Frame(parent, bg=color)
+        inner = tk.Frame(box, bg=CARD2)
+        inner.pack(fill="both", expand=True, padx=(_px(4), 0))
+        if test:
+            head = "ONLY FOR BENCHMARK RUNS"
+            body = "These settings are used for test runs. Your real iRacing settings are never changed here."
+            link, dest = "Change the settings you race with: Tune ›", "Tune"
+        else:
+            head = "CHANGES YOUR REAL IRACING SETTINGS"
+            body = "Applying changes the settings you race with. Your file is backed up first, and Undo puts it back."
+            link, dest = "Only try settings in a test run: Test settings ›", "Test settings"
+        tk.Label(inner, text=head, font=tkfont(11, "bold"), fg=color, bg=CARD2, anchor="w").pack(
+            fill="x", padx=_px(12), pady=(_px(8), 0))
+        tk.Label(inner, text=body, font=tkfont(11), fg=TEXT, bg=CARD2, anchor="w", justify="left",
+                 wraplength=_px(260 if not test else 640)).pack(fill="x", padx=_px(12))
+        go = tk.Label(inner, text=link, font=tkfont(11, "bold"), fg=MUTED, bg=CARD2, anchor="w", cursor="hand2")
+        go.pack(fill="x", padx=_px(12), pady=(_px(2), _px(8)))
+        go.bind("<Button-1>", lambda e: self.go(dest))
+        go.bind("<Enter>", lambda e: go.configure(fg=TEXT))
+        go.bind("<Leave>", lambda e: go.configure(fg=MUTED))
+        return box
+
     # ---------- Settings ----------
     def build_settings(self, page):
         page.grid_columnconfigure(0, weight=1)
@@ -780,7 +807,7 @@ class App(ctk.CTk):
         mid.grid(row=0, column=0, sticky="nsew", padx=(0, _px(20)))
         gh = tk.Frame(mid, bg=BG)
         gh.pack(fill="x")
-        tk.Label(gh, text="Graphics settings", font=tkfont(22, "bold"), fg=TEXT, bg=BG).pack(side="left")
+        tk.Label(gh, text="Test settings", font=tkfont(22, "bold"), fg=TEXT, bg=BG).pack(side="left")
         self.view_seg = ctk.CTkSegmentedButton(gh, values=["Main", "Advanced"], font=font(13, "bold"), height=32,
                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
                                                unselected_color=CARD2, unselected_hover_color=LINE, fg_color=CARD2,
@@ -788,8 +815,7 @@ class App(ctk.CTk):
         self.view_seg.pack(side="right")
         self.adv_note = ctk.CTkLabel(gh, text="", font=font(12, "bold"), text_color=ACCENT)
         self.adv_note.pack(side="right", padx=(0, 10))
-        tk.Label(mid, text="Used only for the benchmark. Your own iRacing settings aren't touched.", font=tkfont(12),
-                 fg=MUTED, bg=BG).pack(anchor="w")
+        self.mode_banner(mid, test=True).pack(fill="x", pady=(_px(8), _px(6)))
         self.est_total = ctk.CTkLabel(mid, text="", font=font(12, "bold"), text_color=MUTED, anchor="w")
         self.est_total.pack(fill="x", pady=(0, 6))
         holder = ctk.CTkFrame(mid, fg_color="transparent", height=40)
@@ -861,7 +887,7 @@ class App(ctk.CTk):
         left = tk.Frame(page, bg=BG)
         left.grid(row=0, column=0, sticky="nsew")
         tk.Label(left, text="App settings", font=tkfont(22, "bold"), fg=TEXT, bg=BG).pack(anchor="w")
-        tk.Label(left, text="How the app finds iRacing and keeps its files. iRacing's graphics are on the Graphics page.",
+        tk.Label(left, text="How the app finds iRacing and keeps its files. The benchmark's graphics are on Test settings.",
                  font=tkfont(12), fg=MUTED, bg=BG).pack(anchor="w", pady=(0, _px(14)))
 
         def row(title, sub, btn, cmd):
