@@ -404,8 +404,21 @@ class App(ctk.CTk):
         self.chip_name.pack(anchor="w")
         self.chip_sub = tk.Label(cw, text="", font=tkfont(11), fg=MUTED, bg=SIDE, anchor="w")
         self.chip_sub.pack(anchor="w")
+        self.chip_line = tk.Frame(cw, bg=SIDE, height=_px(3))
+        self.chip_line.pack(fill="x", pady=(_px(6), 0))
         for w in (self.chip, self.chip_avatar, cw, self.chip_name, self.chip_sub):
             w.bind("<Button-1>", lambda e: self.toggle_account())
+            w.bind("<Enter>", lambda e: self.chip_light(True))
+            w.bind("<Leave>", lambda e: self.chip_light(False))
+
+    def chip_light(self, hover=False):
+        """Light the name up like the tabs: on hover, and in the accent colour while its drop-down is open."""
+        if not hasattr(self, "account_menu"):
+            return
+        open_ = self.account_menu.winfo_ismapped()
+        self.chip_name.configure(fg=ACCENT if open_ else (ACCENT_HOVER if hover else TEXT))
+        self.chip_sub.configure(fg=TEXT if (open_ or hover) else MUTED)
+        self.chip_line.configure(bg=ACCENT if open_ else SIDE)
 
     def toggle_account(self, show=None):
         """Open or close the account drop-down under the name in the top right corner."""
@@ -416,6 +429,8 @@ class App(ctk.CTk):
             m.lift()
         else:
             m.place_forget()
+        self.update_idletasks()
+        self.chip_light()
 
     def draw_icon(self, name, color):
         ic, _lb, _line, kind = self.nav[name]
