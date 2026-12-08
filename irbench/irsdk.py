@@ -100,12 +100,19 @@ def live(wait=0.5):
 
 def info_value(info, key):
     m = re.search(rf"\b{key}: (.+)", info or "")
-    return m.group(1).strip() if m else None
+    return _unquote(m.group(1)) if m else None
+
+
+def _unquote(text):
+    """A session info value without the quotes iRacing puts round text since its December 2026 update
+    (GroupName: "Cockpit", TrackDisplayName: "Daytona International Speedway")."""
+    text = text.strip()
+    return text[1:-1] if len(text) >= 2 and text[0] == text[-1] == '"' else text
 
 
 def cockpit_group(info):
     for m in re.finditer(r"GroupNum: (\d+)\s+GroupName: (.+)", info or ""):
-        if m.group(2).strip().lower() == "cockpit":
+        if _unquote(m.group(2)).lower() == "cockpit":
             return int(m.group(1))
     return None
 
