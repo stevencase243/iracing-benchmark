@@ -37,24 +37,21 @@ Unzip it anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`
 
 ## Find settings for your fps goal
 
-This is the main reason the app exists. There are two ways, quick and thorough.
+This is the main reason the app exists, and it all lives on the **Tune** page: your goal at the top, a quick recommendation, and a full measurement of your PC under it.
 
-**Quick: Recommend settings.** On Settings, type your fps goal, choose whether it's for the average or the 1% lows, and click **Recommend settings**. You get a list of changes from your own settings with the fps each should give. Untick any you want to keep, then **Test these settings** runs the benchmark with them, and the list is corrected from what was measured (up to 3 rounds). Costs marked **rough** are estimates that haven't been measured yet, so trust them less. When you're happy, **Change my iRacing settings** shows every change (before and after), backs your file up and applies it. **Undo** takes back only the settings it changed.
+![Tune](docs/screenshots/tune.png)
 
-![Settings](docs/screenshots/settings.png)
+**Quick: Recommend settings.** Type your fps goal, choose whether it's for the average or the 1% lows, and click **Recommend settings**. You get a list of changes from your own settings with the fps each should give. Untick any you want to keep, then **Test these settings** runs the benchmark with them, and the list is corrected from what was measured (up to 3 rounds). Until your PC has been measured, the costs are estimates from a reference PC scaled to yours; **rough** marks the few that haven't been measured anywhere yet. When you're happy, **Change my iRacing settings** shows every change (before and after), backs your file up and applies it. **Undo** takes back only the settings it changed.
 
-**Thorough: Settings sweep.** The **Sweep** page measures what each graphics setting costs on *your* PC, in your display mode (a standard screen test, your own screens, or VR). It runs the replay over and over, changing one setting at a time, and launches each run for you, so you can leave it running.
+**Thorough: Measure my PC.** Measures what each graphics setting costs on *your* PC, in the screen test you pick (a standard one, your own screens, or VR). It runs the replay over and over, changing one setting at a time, and launches each run for you, so you can leave it running. It shows when it will be done before you start.
 
-- **Common settings** (about 1.5 hours) measures the 16 settings that cost the most: cars drawn, mirrors, shadows, detail levels, shaders, SSAO, reflections, anti-aliasing, particles and foliage.
-- **Remaining settings** (about 1 to 2 hours) measures the rest, clearing those that cost nothing in groups. Run it after a common sweep; the results are combined as long as your settings haven't changed in between.
-- **Full sweep** (about 3 hours) does both.
+- **Full sweep** (about 3 hours) measures every setting.
+- **Common settings** (about 1.5 hours) measures the 16 that cost the most: cars drawn, mirrors, shadows, detail levels, shaders, SSAO, reflections, anti-aliasing, particles and foliage. **Remaining settings** measures the rest later; the results are combined as long as your settings haven't changed in between.
 - It measures your own settings twice first to see the noise, repeats them every 10 tests to catch drift, and runs with dynamic detail, the frame-rate limit and V-Sync off so nothing hides a setting's cost. **Stop** puts your settings back; **Resume** carries on.
 - For VR: headset at 120 Hz, Synchronous Spacewarp off, headset sleep off. In VR, cost is measured as CPU and GPU milliseconds per frame, because the headset caps fps.
-- **Find settings for my goal** then picks settings from your own measured costs, and Apply writes only the graphics settings of that display mode's file, with Undo.
+- The results show each setting's fps cost on your PC, most expensive first (CPU and GPU milliseconds under **Show details**), and **Recommend settings** uses them from then on. Apply writes only the graphics settings of that screen test's file, with Undo.
 
 Results are in `%LOCALAPPDATA%\irbench\sweeps\<sweep>\profile.json`.
-
-![Sweep](docs/screenshots/sweep.png)
 
 ## Use your own AI to analyze a run
 

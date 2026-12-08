@@ -344,7 +344,7 @@ class App(ctk.CTk):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
         self.views = {}
-        for name in ("Home", "Results", "Sweep", "Settings"):
+        for name in ("Home", "Results", "Tune", "Settings"):
             f = tk.Frame(body, bg=BG)
             f.grid(row=0, column=0, sticky="nsew", padx=_px(28), pady=(_px(22), _px(18)))
             self.views[name] = f
@@ -352,11 +352,11 @@ class App(ctk.CTk):
         self.build_results(self.views["Results"])
         self.build_settings(self.views["Settings"])
         from .sweep_gui import SweepPage
-        self.sweep_page = SweepPage(self.views["Sweep"], self)
+        self.sweep_page = SweepPage(self.views["Tune"], self)
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Results", "results"), ("Sweep", "sweep"), ("Leaderboard", "board"),
+    NAV = [("Home", "home"), ("Results", "results"), ("Tune", "sweep"), ("Leaderboard", "board"),
            ("Settings", "gear")]
 
     def build_header(self):
@@ -450,7 +450,7 @@ class App(ctk.CTk):
             line.configure(bg=ACCENT if on else SIDE)
             self.draw_icon(n, ACCENT if on else MUTED)
         self.views[name].tkraise()
-        if name == "Sweep":
+        if name == "Tune":
             self.sweep_page.refresh()
         if name == "Results":
             self.refresh_results()
@@ -500,7 +500,7 @@ class App(ctk.CTk):
         self.scene_picker = tk.Frame(pick, bg="#101a22")
         self.scene_picker.pack(anchor="w", pady=(_px(8), 0))
 
-        # account: Discord, this PC's name, nickname, the PCs that have run
+        # account: Discord, this PC's name, the PCs that have run (the leaderboard shows the Discord name)
         ac = self.card(left)
         ac.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
         ac.grid_columnconfigure(1, weight=1)
@@ -520,8 +520,7 @@ class App(ctk.CTk):
         fields = tk.Frame(ac, bg=CARD)
         fields.grid(row=0, column=2, rowspan=2, sticky="e", padx=(_px(10), _px(20)), pady=_px(16))
         for col, (label, attr, val, hint) in enumerate((
-                ("THIS PC'S NAME", "pc_entry", account.pc_name(), "e.g. SimRig"),
-                ("NICKNAME", "nick", account.nickname(), "Shown on the leaderboard"))):
+                ("THIS PC'S NAME", "pc_entry", account.pc_name(), "e.g. SimRig"),)):
             f = tk.Frame(fields, bg=CARD)
             f.grid(row=0, column=col, sticky="w", padx=(0 if col == 0 else _px(12), 0))
             tk.Label(f, text=label, font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w")
@@ -666,18 +665,18 @@ class App(ctk.CTk):
 
     # ---------- account ----------
     def save_account(self):
-        account.save(pc_name=self.pc_entry.get().strip()[:32], nickname=self.nick.get().strip()[:32])
+        account.save(pc_name=self.pc_entry.get().strip()[:32])
         self.show_account()
 
     def show_account(self):
         dc = account.discord()
         pc = account.pc_name()
-        name = dc["name"] if dc else (account.nickname() or "Not signed in")
+        name = dc["name"] if dc else "Not signed in"
         for cv, size, bg in ((self.ac_avatar, 48, CARD), (self.chip_avatar, 36, SIDE)):
             cv.delete("all")
             s = _px(size)
             cv.create_oval(1, 1, s - 1, s - 1, fill="#5865F2" if dc else CARD2, outline="")
-            ini = "".join(w[0] for w in name.split()[:2]).upper() if dc or account.nickname() else "?"
+            ini = "".join(w[0] for w in name.split()[:2]).upper() if dc else "?"
             cv.create_text(s / 2, s / 2, text=ini, fill="#ffffff" if dc else MUTED, font=tkfont(int(size * 0.36), "bold"))
             pic = self.avatar_pic(s) if dc else None
             if pic:
@@ -839,30 +838,9 @@ class App(ctk.CTk):
             ctk.CTkButton(prof, text=t, height=30, font=font(12), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
                           command=c).grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 4, 0))
             prof.grid_columnconfigure(i, weight=1)
-        tk.Label(side, text="YOUR IRACING SETTINGS FOR AN FPS GOAL", font=tkfont(10, "bold"), fg=DIM, bg=CARD
-                 ).pack(anchor="w", padx=_px(20), pady=(_px(22), _px(6)))
-        gl = tk.Frame(side, bg=CARD)
-        gl.pack(fill="x", padx=_px(20))
-        self.goal = ctk.CTkEntry(gl, width=64, height=34, justify="center", font=font(14, "bold"), fg_color=CARD2,
-                                 border_color=LINE, text_color=TEXT)
-        self.goal.insert(0, "90")
-        self.goal.pack(side="left")
-        ctk.CTkLabel(gl, text="fps", font=font(12), text_color=MUTED).pack(side="left", padx=(6, 10))
-        self.reco_btn = ctk.CTkButton(gl, text="Recommend settings", height=34, font=font(13, "bold"), fg_color=CARD2,
-                                      hover_color=LINE, text_color=TEXT, command=self.recommend)
-        self.reco_btn.pack(side="left", fill="x", expand=True)
-        gk = self._goal_kind_row = tk.Frame(side, bg=CARD)
-        gk.pack(fill="x", padx=_px(20), pady=(_px(6), 0))
-        tk.Label(gk, text="Aim for", font=tkfont(11), fg=MUTED, bg=CARD).pack(side="left")
-        self.goal_kind = ctk.CTkSegmentedButton(gk, values=["Average", "1% low"], font=font(12), height=28,
-                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
-                                                unselected_color=CARD2, unselected_hover_color=LINE, fg_color=CARD2)
-        self.goal_kind.set("Average")
-        self.goal_kind.pack(side="left", padx=(_px(8), 0))
-        tk.Label(gk, text="1% low = steady in a pack", font=tkfont(10), fg=DIM, bg=CARD).pack(side="left", padx=(_px(8), 0))
-        self.undo_btn = ctk.CTkButton(side, text="", height=28, font=font(12), fg_color="transparent",
-                                      hover_color=CARD2, text_color=MUTED, command=self.undo_change)
-        self.show_undo()
+        ctk.CTkButton(side, text="Find settings for an fps goal  ›", height=34, font=font(13, "bold"), fg_color=CARD2,
+                      hover_color=LINE, text_color=TEXT, command=lambda: self.go("Tune")).pack(
+            fill="x", padx=_px(20), pady=(_px(22), 0))
         ctk.CTkButton(side, text="⇄  Make replay settings match in-car", height=32, font=font(12), fg_color=CARD2,
                       hover_color=LINE, text_color=TEXT, command=self.sync_replay).pack(fill="x", padx=_px(20),
                                                                                         pady=(_px(14), 0))
@@ -1383,6 +1361,31 @@ class App(ctk.CTk):
             text = f"Estimated with these settings ≈ {new:.0f} fps  ·  last run {fps0:.1f}{self.est_from}"
         self.est_total.configure(text=text, text_color=TEXT if abs(new - fps0) >= 0.5 else MUTED)
 
+    def build_goal(self, parent, bg):
+        """The fps goal controls, built into the Tune page: goal, average or 1% low, Recommend, and Undo."""
+        gl = tk.Frame(parent, bg=bg)
+        gl.pack(fill="x", padx=_px(18))
+        self.goal = ctk.CTkEntry(gl, width=70, height=38, justify="center", font=font(16, "bold"), fg_color=CARD2,
+                                 border_color=LINE, text_color=TEXT)
+        self.goal.insert(0, "90")
+        self.goal.pack(side="left")
+        ctk.CTkLabel(gl, text="fps", font=font(13), text_color=MUTED).pack(side="left", padx=(6, 12))
+        self.goal_kind = ctk.CTkSegmentedButton(gl, values=["Average", "1% low"], font=font(12), height=30,
+                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                                                unselected_color=CARD2, unselected_hover_color=LINE, fg_color=CARD2)
+        self.goal_kind.set("Average")
+        self.goal_kind.pack(side="left")
+        tk.Label(parent, text="1% low = steady frame rate in a pack of cars", font=tkfont(10), fg=DIM, bg=bg
+                 ).pack(anchor="w", padx=_px(18), pady=(_px(4), 0))
+        self.reco_btn = ctk.CTkButton(parent, text="Recommend settings", height=38, font=font(14, "bold"),
+                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff")
+        self.reco_btn.pack(fill="x", padx=_px(18), pady=(_px(10), 0))
+        self._goal_kind_row = self.reco_btn
+        self.undo_btn = ctk.CTkButton(parent, text="", height=28, font=font(12), fg_color="transparent",
+                                      hover_color=CARD2, text_color=MUTED, command=self.undo_change)
+        self.show_undo()
+        return self.reco_btn
+
     def save_profile(self):
         PROFILES.mkdir(parents=True, exist_ok=True)
         f = filedialog.asksaveasfilename(initialdir=PROFILES, defaultextension=".json",
@@ -1533,7 +1536,7 @@ class App(ctk.CTk):
         self.stop_btn.configure(state="normal")
         self.stop_key = StopKey(lambda: self.q.put({"hotkey": "stop"}))
         self.save_account()
-        self.run_obj = engine.Run(self.current(), nickname=self.nick.get(), status=self.q.put,
+        self.run_obj = engine.Run(self.current(), status=self.q.put,
                                   test_mode=self.MODES[self.mode_menu.get()], scene=self.scene,
                                   scene_list=self.scenes, **run_kwargs(getattr(self, "run_overrides", {})),
                                   base={"key": self.base["key"], "name": self.base["name"], "changed": self.n_changed()})
@@ -1865,10 +1868,8 @@ class App(ctk.CTk):
                 self.sign_in()
             return
         if not messagebox.askyesno("Submit", "Send this result to the public leaderboard? It includes your "
-                                   "nickname, hardware, settings and the names of apps running during the test."):
+                                   "Discord name, PC name, hardware, settings and the names of apps running during the test."):
             return
-        if self.nick.get().strip() and not self.result.get("nickname"):
-            self.result["nickname"] = self.nick.get().strip()
         ok, msg = upload.submit(self.result)
         self.log(msg)
         self.set_status(msg)
