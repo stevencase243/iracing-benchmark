@@ -910,14 +910,14 @@ class App(ctk.CTk):
                                 anchor="w", justify="left", wraplength=_px(300))
         self.res_sub.pack(anchor="w")
         s = ctk.ScalingTracker.get_widget_scaling(self)
-        self.gauge = charts.Gauge(left, CARD, _px(200), CARD2, ACCENT, TEXT, DIM, scale=s)
+        self.gauge = charts.Gauge(left, CARD, _px(184), CARD2, ACCENT, TEXT, DIM, scale=s)
         self.gauge.pack(pady=(_px(8), 0))
         self.verdict = tk.Label(left, text="", font=tkfont(16, "bold"), fg=GOOD, bg=CARD)
         self.verdict.pack()
         self.verdict_sub = tk.Label(left, text="", font=tkfont(11), fg=MUTED, bg=CARD)
         self.verdict_sub.pack()
         pts = tk.Frame(left, bg=CARD)
-        pts.pack(fill="x", padx=_px(14), pady=(_px(8), 0))
+        pts.pack(fill="x", padx=_px(14), pady=(_px(4), 0))
         self.res_pts = {}
         for i, k in enumerate(("Score", "CPU score", "GPU score")):     # the lower of CPU and GPU is coloured
             f = tk.Frame(pts, bg=CARD)
@@ -926,7 +926,7 @@ class App(ctk.CTk):
             tk.Label(f, text=k, font=tkfont(11), fg=MUTED, bg=CARD).pack()
             self.res_pts[k] = tk.Label(f, text="–", font=tkfont(17 if k == "Score" else 14, "bold"), fg=TEXT, bg=CARD)
             self.res_pts[k].pack()
-        tk.Frame(left, bg=LINE, height=1).pack(fill="x", padx=_px(20), pady=(_px(12), _px(10)))
+        tk.Frame(left, bg=LINE, height=1).pack(fill="x", padx=_px(20), pady=(_px(6), _px(6)))
         nums = tk.Frame(left, bg=CARD)
         nums.pack(fill="x", padx=_px(14))
         self.res_nums = {}

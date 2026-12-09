@@ -31,6 +31,8 @@ Unzip it anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`
 3. **Pick a preset:** Low, Medium (the tuned race setup), High, Highest, or **My settings**, which starts from your own iRacing graphics settings as they are now. You can change any single setting on top; changed settings are highlighted and the run is listed as Custom.
 4. **Click Run benchmark.** The app opens iRacing if needed and presses **Launch** on the replay for you. Then hands off: a 30 s warm-up and 3 measured passes of 45 s, about 5 minutes with loading. A small overlay on top of iRacing shows progress and live fps, CPU, GPU, memory and temperatures. **Stop test** (or Ctrl+Shift+Q) stops it at any time and puts your settings back.
 5. **Read your result.** The Results page shows your score next to the league's, fps over the pass with CPU and GPU load, and switchers to flip between your runs on each preset and screen.
+
+**The score**, like 3DMark's: 100 × the frame rate you get by averaging the frame times of your average fps (¾) and your 1% low (¼), so a smooth run beats a spiky one with the same average. 45 fps average with a 40 fps 1% low scores 4,364. The **CPU score** (100,000 ÷ CPU ms per frame) and **GPU score** (100,000 ÷ GPU ms per frame) show which part holds your PC back: the lower one is coloured. Scores compare only within one test (same scene, screen test and preset), and the leaderboard ranks each board by score.
 6. **Submit to leaderboard** if you want to share it. **History** lists every run you've done.
 
 ![Results](docs/screenshots/results.png)
@@ -91,7 +93,7 @@ If your AI can't open zip files, unzip it and attach `ANALYSIS_GUIDE.md`, `resul
 
 ## What it sends when you submit
 
-- Average fps, 1% and 0.1% lows, CPU and GPU time per frame for each pass. The score is the middle of the 3 passes.
+- Average fps, 1% and 0.1% lows, CPU and GPU time per frame for each pass. The numbers are the middle of the 3 passes, and the score is worked out from them.
 - CPU and GPU clocks, load, temperature and video memory during the run.
 - Your PC's parts: CPU, GPU and driver, RAM, motherboard and BIOS, Windows version and settings that affect fps, screens, iRacing version.
 - The names of apps using CPU during the run (for example SimHub or Discord) and their share.

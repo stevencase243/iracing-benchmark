@@ -23,7 +23,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import DRIVE, REPLAY, Ini, copy_whole, default_path
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -712,13 +712,13 @@ class Run:
             ir = (sim or {}).get("FrameRate")
             if ir and res["avg_fps"] < 0.5 * ir:
                 # PresentMon lost most of the frames (seen on 8 Dec: 6 fps recorded while iRacing drew 45):
-                # score from iRacing's own counter; the per-frame CPU and GPU times it did record still hold
+                # score from iRacing's own counter. Its CPU time per frame then spans the lost frames too, so
+                # the CPU and GPU times are left out rather than shown wrong
                 ir_res = frames.from_sim(f"{stem}_sim.csv", window)
                 if not ir_res:
                     raise BenchError("PresentMon missed most frames and iRacing's own frame rate couldn't be read.")
-                ir_res.update(presentmon_avg_fps=res["avg_fps"], cpu_ms=res.get("cpu_ms"), gpu_ms=res.get("gpu_ms"),
-                              frametime_sd_ms=None, pct_below_target=None,
-                              work_source="presentmon")
+                ir_res.update(presentmon_avg_fps=res["avg_fps"], frametime_sd_ms=None, pct_below_target=None,
+                              gpu_bound_pct=None, work_p99_ms=None, work_source=None)
                 res = {**res, **ir_res}
                 self.say(f"PresentMon missed frames, so this pass is scored from iRacing's own frame rate "
                          f"({res['avg_fps']:.1f} fps).")
