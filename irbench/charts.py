@@ -1,8 +1,14 @@
-"""Charts drawn on plain Tk canvases (fast, crisp, no extra libraries): the score gauge, the league spread,
-and line charts of fps and load over a run. Each redraws itself when its canvas is resized."""
+"""Charts on Tk canvases: the score gauge, the league spread, and line charts of fps and load over a run.
+Each redraws itself when its canvas is resized. Tk draws lines and arcs without anti-aliasing, which looks
+jagged, so the curves are drawn with Pillow at 4x and scaled down into the canvas; text and the straight
+grid lines stay Tk's own, which are already sharp."""
 import math
 import statistics
 import tkinter as tk
+
+from PIL import Image, ImageDraw, ImageTk
+
+SS = 4      # supersampling for the anti-aliased layer
 
 GRID = "#232836"
 AXIS = "#5d6578"
@@ -39,6 +45,32 @@ class Canvas(tk.Canvas):
         if w > 20 and h > 20:
             self.draw(w, h)
 
+    def smooth_layer(self, w, h):
+        """A transparent picture at SS times the canvas size to draw curves on; finish with show_layer()."""
+        self._layer = Image.new("RGBA", (int(w * SS), int(h * SS)), (0, 0, 0, 0))
+        return ImageDraw.Draw(self._layer)
+
+    def show_layer(self):
+        img = self._layer.resize((self._layer.width // SS, self._layer.height // SS), Image.LANCZOS)
+        self._photo = ImageTk.PhotoImage(img)          # keep a reference or Tk drops the picture
+        self.create_image(0, 0, image=self._photo, anchor="nw")
+
+
+def _pts(pts):
+    return [(x * SS, y * SS) for x, y in pts]
+
+
+def _line(d, pts, color, width):
+    """A round-jointed, round-capped polyline on the supersampled layer."""
+    if len(pts) < 2:
+        return
+    wd = max(1, round(width * SS))
+    p = _pts(pts)
+    d.line(p, fill=color, width=wd, joint="curve")
+    r = wd / 2
+    for x, y in (p[0], p[-1]):
+        d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+
     def draw(self, w, h):
         pass
 
@@ -65,14 +97,21 @@ class Gauge(Canvas):
         cx, cy = w / 2, r + pad + 4 * s
         box = (cx - r, cy - r, cx + r, cy + r)
         width = 18 * s
-        self.create_arc(*box, start=-30, extent=240, style="arc", outline=self.track, width=width)
+        # Pillow's angles run clockwise from 3 o'clock: the 240° arc goes from 150° round to 390°
+        d = self.smooth_layer(w, h)
+        hw = width / 2                                    # Pillow puts the stroke inside the box; Tk centres it
+        big = [v * SS for v in (box[0] - hw, box[1] - hw, box[2] + hw, box[3] + hw)]
+        d.arc(big, 150, 390, fill=self.track, width=round(width * SS))
         if self.value:
             frac = max(0.0, min(1.0, self.value / self.top))
-            self.create_arc(*box, start=210, extent=-240 * frac, style="arc", outline=self.color, width=width)
+            if frac > 0:
+                d.arc(big, 150, 150 + 240 * frac, fill=self.color, width=round(width * SS))
             a = math.radians(210 - 240 * frac)
             x, y = cx + r * math.cos(a), cy - r * math.sin(a)
-            d = 13 * s
-            self.create_oval(x - d, y - d, x + d, y + d, fill=self.bg, outline=self.color, width=4 * s)
+            k = 13 * s
+            d.ellipse([v * SS for v in (x - k, y - k, x + k, y + k)], fill=self.bg, outline=self.color,
+                      width=round(4 * s * SS))
+        self.show_layer()
         self.create_text(cx, cy - 4 * s, text=f"{self.value:.1f}" if self.value else "–", fill=self.text_color,
                          font=("Segoe UI", -int(54 * s), "bold"))
         self.create_text(cx, cy + 38 * s, text=self.label, fill=self.sub_color, font=("Segoe UI", -int(11 * s), "bold"))
@@ -108,8 +147,10 @@ class Spread(Canvas):
         px = lambda x: (x - lo) / (hi - lo) * w
         py = lambda y: base - y / top * (base - 6 * s)
         pts = [(px(x), py(y)) for x, y in zip(xs, ys)]
-        self.create_polygon([(0, base)] + pts + [(w, base)], fill=self.fill, outline="")
-        self.create_line(pts, fill=self.line, width=2 * s, smooth=True)
+        d = self.smooth_layer(w, h)
+        d.polygon(_pts([(0, base)] + pts + [(w, base)]), fill=self.fill)
+        _line(d, pts, self.line, 2 * s)
+        self.show_layer()
         self.create_line(0, base, w, base, fill=GRID)
         step = 10 if hi - lo <= 60 else 20
         for t in range(int(lo), int(hi) + 1, step):
@@ -173,17 +214,17 @@ class Lines(Canvas):
             for k in range(5):
                 t = secs * k / 4
                 self.create_text(px(k / 4 * (n - 1)), h - 9 * s, text=f"{t:.0f}s", fill=AXIS, font=LABEL_FONT)
+        d = self.smooth_layer(w, h)
         for vs, color, width in self.series:
             seg = []
             for i, v in enumerate(vs):
                 if v is None:
-                    if len(seg) > 1:
-                        self.create_line(seg, fill=color, width=width * s, smooth=True, capstyle="round")
+                    _line(d, seg, color, width * s)
                     seg = []
                 else:
                     seg.append((px(i), py(min(max(v, y0), y1))))
-            if len(seg) > 1:
-                self.create_line(seg, fill=color, width=width * s, smooth=True, capstyle="round")
+            _line(d, seg, color, width * s)
+        self.show_layer()
 
 
 def lap_marks(pos):

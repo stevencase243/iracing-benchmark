@@ -3,6 +3,7 @@ test, or the person's own screens) and show what each setting costs on this PC.
 
 The pure helpers at the top (cost_rows, eta_seconds) are what the page shows; SweepPage is the window part.
 The sweep runs on a worker thread; its messages come back through a queue the page polls with after()."""
+import json
 import math
 import queue
 import threading
@@ -321,7 +322,11 @@ class SweepPage:
             self.resume_btn.pack_forget()
         self.profiles = estimate.saved_profiles()
         chosen = next((p for p in self.profiles if p.get("sweep") == getattr(self, "chosen", None)), None)
-        self.show_profile(chosen or (self.profiles[0] if self.profiles else None))
+        shown = chosen or (self.profiles[0] if self.profiles else None)
+        sig = json.dumps(shown, sort_keys=True, default=str) if shown else None
+        if busy or sig != getattr(self, "_shown_sig", 0):      # rebuilding the table takes seconds: only when it changed
+            self._shown_sig = sig
+            self.show_profile(shown)
 
     def pick(self, label):
         """Show the sweep picked in the list at the top of the results."""

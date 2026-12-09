@@ -480,7 +480,8 @@ class App(ctk.CTk):
             lb.configure(fg=ACCENT if on else MUTED)
             line.configure(bg=ACCENT if on else SIDE)
             self.draw_icon(n, ACCENT if on else MUTED)
-        self.views[name].tkraise()
+        # fill the page while it's still hidden, then show it whole: raising it first showed half of the
+        # old page and half of the new one while it was being rebuilt
         if name == "Tune":
             self.sweep_page.refresh()
         if name == "Results":
@@ -488,6 +489,8 @@ class App(ctk.CTk):
         elif name == "Test settings" and not getattr(self, "settings_shown", False):
             self.settings_shown = True
             self.show_page(self.page if getattr(self, "page", None) else "Main")
+        self.update_idletasks()
+        self.views[name].tkraise()
 
     # ---------- Home ----------
     def card(self, parent, **kw):
@@ -713,6 +716,8 @@ class App(ctk.CTk):
         if not getattr(self, "preset_rows", None):
             return
         mode = self.MODES[self.mode_menu.get()]
+        if mode == "mine":
+            mode = engine.own_standard() or "mine"
         runs = [r for r in history() if r.get("replay") == self.scene["id"] and run_screen_key(r) == mode]
         kind = self.run_kind()
         for key, w in self.preset_rows.items():
@@ -1142,6 +1147,10 @@ class App(ctk.CTk):
         r = self.result
         if not r:
             return
+        sig = (id(r), r.get("_file"), r.get("_submitted"), history_sig())
+        if sig == getattr(self, "_results_sig", None):
+            return                      # nothing new since it was last drawn
+        self._results_sig = sig
         sc = r["score"]
         scene = next((x for x in self.scenes if x["id"] == r.get("replay")), None)
         self.res_scene.configure(text=scene["short"].capitalize() if scene else r.get("replay", "?"))
@@ -1387,7 +1396,7 @@ class App(ctk.CTk):
         if sc_obj:
             self.scene = sc_obj
             self.draw_scenes()
-        key = run_screen_key(r)
+        key = "mine" if r.get("test_mode") == "mine" else run_screen_key(r)   # an own-screens run reopens on own screens
         lbl = next((l for l, k in self.MODES.items() if k == key), None)
         if lbl and not startup:        # on opening, the screen test stays on the user's own setup
             self.mode_menu.set(lbl)
@@ -2085,6 +2094,14 @@ def worst_case_note(parent, bg, wrap):
              wraplength=_px(wrap)).pack(fill="x")
     return box
 
+def history_sig():
+    """Changes whenever a result is added, removed or rewritten: cheap, without reading the files."""
+    if not engine.RESULTS.exists():
+        return ()
+    files = list(engine.RESULTS.glob("*.json"))
+    return len(files), max((f.stat().st_mtime_ns for f in files), default=0)
+
+
 def history():
     """Saved results, newest first."""
     out = []
@@ -2131,7 +2148,12 @@ def scene_bests(runs, scene_id):
 
 def run_screen_key(r):
     mode = r.get("test_mode", "mine")
-    return (r.get("test_standard") or "1080p") if mode == "standard" else "vr" if mode == "vr" else "mine"
+    if mode == "standard":
+        return r.get("test_standard") or "1080p"
+    if mode == "vr":
+        return "vr"
+    d = r.get("test_display") or r.get("display") or {}       # own screens that match a standard test count as it
+    return engine.standard_for(d.get("width"), d.get("height"), d.get("monitors", 1)) or "mine"
 
 
 def run_screen(r):
