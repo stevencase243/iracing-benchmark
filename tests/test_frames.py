@@ -45,3 +45,33 @@ def test_summarise_reports_work_p99(tmp_path):
             w.writerow(["iRacingSim64DX11.exe", 8.33, gpu, 4.0])
     r = frames.summarise(str(p))
     assert r["work_p99_ms"] == pytest.approx(12.0, abs=0.01)
+
+
+def test_play_window_starts_settle_seconds_after_replay_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(frames, "qpc_freq", lambda: 10)
+    p = tmp_path / "s.csv"
+    with open(p, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["qpc", "ReplayFrameNum"])
+        for q in range(0, 100):                   # paused until qpc 20, then playing
+            w.writerow([q, 500 if q < 20 else 500 + q])
+    assert frames.play_window(str(p), settle=3.0) == (19 + 30, 99)
+
+
+def test_play_window_none_without_qpc(tmp_path):
+    p = _sim_csv(tmp_path / "s.csv", [(90, 0.5, 0.5)] * 30)
+    with open(p, "w", newline="", encoding="utf-8") as f:
+        f.write("FrameRate\n90\n90\n")
+    assert frames.play_window(p) is None
+
+
+def test_summarise_leaves_out_frames_outside_window(tmp_path):
+    p = tmp_path / "pm.csv"
+    with open(p, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["Application", "TimeInQPC", "MsBetweenPresents", "MsGPUBusy", "MsCPUBusy"])
+        for i in range(400):
+            ft = 5.0 if i < 100 else 20.0         # a fast burst at the start, then 50 fps
+            w.writerow(["iRacingSim64DX11.exe", i, ft, 4.0, 4.0])
+    assert frames.summarise(str(p))["avg_fps"] > 55
+    assert frames.summarise(str(p), window=(100, 399))["avg_fps"] == pytest.approx(50.0)
