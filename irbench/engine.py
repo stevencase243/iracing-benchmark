@@ -709,6 +709,19 @@ class Run:
             raise BenchError("PresentMon recorded no frames. Try running this program as administrator.")
         else:
             res["work_source"] = "presentmon"
+            ir = (sim or {}).get("FrameRate")
+            if ir and res["avg_fps"] < 0.5 * ir:
+                # PresentMon lost most of the frames (seen on 8 Dec: 6 fps recorded while iRacing drew 45):
+                # score from iRacing's own counter; the per-frame CPU and GPU times it did record still hold
+                ir_res = frames.from_sim(f"{stem}_sim.csv", window)
+                if not ir_res:
+                    raise BenchError("PresentMon missed most frames and iRacing's own frame rate couldn't be read.")
+                ir_res.update(presentmon_avg_fps=res["avg_fps"], cpu_ms=res.get("cpu_ms"), gpu_ms=res.get("gpu_ms"),
+                              frametime_sd_ms=None, pct_below_target=None,
+                              work_source="presentmon")
+                res = {**res, **ir_res}
+                self.say(f"PresentMon missed frames, so this pass is scored from iRacing's own frame rate "
+                         f"({res['avg_fps']:.1f} fps).")
         res.update(pc=sysmon.summarise(stem), iracing_counters=sim,
                    background=sysinfo.background(before, after, self.seconds + frames.SETTLE_S + 2, os.cpu_count() or 1))
         return res
