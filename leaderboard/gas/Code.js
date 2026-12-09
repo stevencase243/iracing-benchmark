@@ -186,7 +186,8 @@ function results_() {
   const avatars = {};   // Discord ID -> picture from their latest sign-in
   const acc = SpreadsheetApp.getActive().getSheetByName(ACCOUNTS);
   if (acc && acc.getLastRow() > 1) acc.getRange(2, 1, acc.getLastRow() - 1, 5).getValues().forEach(a => { if (a[4]) avatars[String(a[1])] = a[4]; });
-  return v.filter(row => String(row[c('Hidden')]).toLowerCase() !== 'hide').map(row => ({
+  const exact = rescaled_();
+  return v.filter(row => String(row[c('Hidden')]).toLowerCase() !== 'hide').map(row => rescale_({
     received: row[c('Received')] instanceof Date ? row[c('Received')].toISOString().slice(0, 10) : '',
     nickname: row[c('Nickname')], preset: preset_(row[c('Preset')]), avg: row[c('Avg fps')], low1: row[c('1% low')],
     low01: row[c('0.1% low')], cpu_ms: row[c('CPU ms')], gpu_ms: row[c('GPU ms')], cpu: row[c('CPU')],
@@ -194,11 +195,11 @@ function results_() {
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
     replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
     own: isOwn_(row[c('Test mode')]),
-    fingerprint: row[c('Fingerprint')], json: row[c('JSON')], old: oldScoring_(row[c('App')]),
+    fingerprint: row[c('Fingerprint')], json: row[c('JSON')],
     vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null,
     discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || '',
     avatar: (row[c('Discord name')] && avatars[String(row[c('Discord ID')])]) || ''
-  })).sort((a, b) => score_(b) - score_(a));
+  }, row[c('App')], exact)).sort((a, b) => score_(b) - score_(a));
 }
 
 /** The run's score, 3DMark-style: 100 x the frame rate from averaging the frame times of the average fps (3/4)
@@ -208,12 +209,51 @@ function score_(r) {
   return a > 0 ? Math.round(100 / (0.75 / a + 0.25 / l)) : 0;
 }
 
-/** True for runs from app versions before 0.6.1, which also counted the paused start of each pass (their fps
- * reads about 5% higher than newer runs). */
-function oldScoring_(ver) {
+/**
+ * Runs measured before the app trimmed the start of each pass (0.6.1) also counted the paused frames and the first
+ * seconds of play, when the frame rate is far above normal: their avg fps reads about 5% high. Those passes are
+ * about 48-50 s long against 45 s now, which is how they are told apart (the app version only when that's missing).
+ *
+ * Each old run is put on the new footing: with the numbers recomputed from its raw frames where we have them
+ * (the "Rescaled" sheet, by fingerprint), else scaled by the median change seen over 18 runs recomputed that way
+ * (9 Dec 2026, SimRig, both scenes; the change ranged from -2% to -10% in avg fps). The measured numbers stay in
+ * the Sheet and the JSON; the page shows both.
+ */
+const RESCALE = {
+  'daytona-night-rain-v1': {avg: 0.950, low1: 0.994, low01: 1, cpu_ms: 1.017, gpu_ms: 1.014},
+  'daytona-night-dry-v1': {avg: 0.976, low1: 0.998, low01: 1, cpu_ms: 1.021, gpu_ms: 1.018},
+  '': {avg: 0.952, low1: 0.994, low01: 1, cpu_ms: 1.017, gpu_ms: 1.014}
+};
+
+function oldScoring_(ver, json) {
+  try {
+    const secs = (JSON.parse(json).passes || []).map(x => +x.seconds).filter(x => x > 0).sort((a, b) => a - b);
+    if (secs.length) return secs[secs.length >> 1] > 46.5;
+  } catch (e) {}
   const v = String(ver || '0').split('.').map(Number);
-  const n = (v[0] || 0) * 10000 + (v[1] || 0) * 100 + (v[2] || 0);
-  return n < 601;
+  return (v[0] || 0) * 10000 + (v[1] || 0) * 100 + (v[2] || 0) < 601;
+}
+
+/** Fingerprint -> numbers recomputed from the raw frames with the new method. */
+function rescaled_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Rescaled'), out = {};
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().forEach(x => {
+    if (x[0]) out[x[0]] = {avg: x[1], low1: x[2], low01: x[3], cpu_ms: x[4], gpu_ms: x[5], how: 'recomputed'};
+  });
+  return out;
+}
+
+const r2_ = v => Math.round(v * 100) / 100;
+function rescale_(r, app, exact) {
+  r.old = oldScoring_(app, r.json);
+  if (!r.old) return r;
+  r.measured = {avg: r.avg, low1: r.low1, low01: r.low01, cpu_ms: r.cpu_ms, gpu_ms: r.gpu_ms};
+  const e = exact[r.fingerprint];
+  if (e) { ['avg', 'low1', 'low01', 'cpu_ms', 'gpu_ms'].forEach(k => { if (e[k] !== '' && e[k] != null) r[k] = e[k]; }); r.rescaled = 'recomputed'; return r; }
+  const f = RESCALE[r.replay] || RESCALE[''];
+  ['avg', 'low1', 'low01', 'cpu_ms', 'gpu_ms'].forEach(k => { if (r[k] !== '' && r[k] != null && +r[k] > 0) r[k] = r2_(+r[k] * f[k]); });
+  r.rescaled = 'scaled';
+  return r;
 }
 
 /** What the page shows for a VR run: the headset runtime and render scale. */
@@ -232,7 +272,10 @@ function getResults() {
 /** Full details of one run, for the page's detail view. */
 function getDetails(fingerprint) {
   const r = results_().find(x => x.fingerprint === fingerprint);
-  return r ? r.json : null;
+  if (!r) return null;
+  let j; try { j = JSON.parse(r.json); } catch (e) { return r.json; }
+  if (r.old) j.rescaled = {how: r.rescaled, measured: r.measured, now: {avg_fps: r.avg, low1_fps: r.low1, low01_fps: r.low01, cpu_ms: r.cpu_ms, gpu_ms: r.gpu_ms}};
+  return JSON.stringify(j);
 }
 
 /** Scenes for the page: what to show on each tile. */
@@ -246,18 +289,24 @@ function getScenes() {
 
 /**
  * League numbers for the app's results screen: GET ?stats=1&replay=<id>&preset=<name>&mode=<standard:triples-1440p|vr|mine>
- * [&res=7680x1440&mon=3 for mine] [&cpu=<cpu name>] (or &screen=<board name> instead of mode) -> {ok, n, avg, best, values: [avg fps of each visible run], best_same_cpu}.
+ * [&res=7680x1440&mon=3 for mine] [&cpu=<cpu name>] (or &screen=<board name> instead of mode) -> {ok, n, avg, best, values: [avg fps of each visible run], best_same_cpu,
+ * scores, best_score, median_score, best_same_cpu_score}. Old runs count with their rescaled numbers.
  */
 function stats_(p) {
   // the board comes from the run's test mode (and for "mine" its resolution and screen count), as results_ names it
   const board = p.screen || screen_(p.mode, p.res, p.mon);
   const rows = results_().filter(x => x.replay === p.replay && x.preset === p.preset && x.screen === board);
   const vals = rows.map(x => Number(x.avg)).filter(v => v > 0);
+  const scores = rows.map(score_).filter(v => v > 0);
   const out = {ok: true, screen: board, n: vals.length, avg: vals.length ? round1_(vals.reduce((a, b) => a + b, 0) / vals.length) : null,
-               best: vals.length ? round1_(Math.max.apply(null, vals)) : null, values: vals.map(round1_)};
+               best: vals.length ? round1_(Math.max.apply(null, vals)) : null, values: vals.map(round1_),
+               scores: scores, best_score: scores.length ? Math.max.apply(null, scores) : null,
+               median_score: scores.length ? scores.slice().sort((a, b) => a - b)[scores.length >> 1] : null};
   if (p.cpu) {
-    const same = rows.filter(x => String(x.cpu).trim() === String(p.cpu).trim()).map(x => Number(x.avg)).filter(v => v > 0);
+    const sameRows = rows.filter(x => String(x.cpu).trim() === String(p.cpu).trim());
+    const same = sameRows.map(x => Number(x.avg)).filter(v => v > 0), sameS = sameRows.map(score_).filter(v => v > 0);
     out.best_same_cpu = same.length ? round1_(Math.max.apply(null, same)) : null;
+    out.best_same_cpu_score = sameS.length ? Math.max.apply(null, sameS) : null;
   }
   return out;
 }
