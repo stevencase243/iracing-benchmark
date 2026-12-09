@@ -218,6 +218,7 @@
   .runs .dim { color:var(--dim); }
   .matrix .mk, .matrix .lim { font-size:11px; margin-left:4px; }
   .matrix .mk { color:var(--dim); }
+  .old { color:var(--dim); border-bottom:1px dotted var(--dim); cursor:help; }
   .dbody .fine { margin-top:10px; }
 
   @media (max-width: 1100px) {
@@ -452,7 +453,7 @@ function draw() {
       ${hw(r)}${disp(dm[0], dm[1], dm[2])}</tr>`; }
       const i = pos++, l = limit(r), m = String(r.resolution || '').match(/(\d+)\D+(\d+)/) || [, '?', '?']; return `<tr class="row" data-fp="${esc(r.fingerprint)}">
       <td class="rk${i < 3 ? ' p' + (i + 1) : ''}">${i + 1}</td>
-      <td class="drv">${whoPc(r)}<span class="date">${esc(r.received || '')}</span></td>
+      <td class="drv">${whoPc(r)}<span class="date">${esc(r.received || '')}${r.old ? ' · <span class="old" title="Measured with an app before 0.6.1, which also counted the paused start of each pass: its fps reads about 5% higher than newer runs">old scoring</span>' : ''}</span></td>
       <td class="n fps"><b>${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
       <td class="n hide-m">${fmt(r.cpu_ms)}</td><td class="n hide-m">${fmt(r.gpu_ms)}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
