@@ -75,6 +75,8 @@ def expected_cost(key):
     first."""
     if key in estimate.TABLE:
         return max(max(c, g) for c, g in estimate.TABLE[key].values())
+    if key in estimate.CURVES:
+        return max(max(c, g) for _v, c, g in estimate.CURVES[key])
     if key in estimate.LINEAR:
         c, g = estimate.LINEAR[key]
         lo, hi = slider_range(key) if is_slider(key) else (0, 1)

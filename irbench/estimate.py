@@ -23,16 +23,16 @@ TABLE = {
     "CrowdDetail": {"0": (0, 0), "1": (0.02, 0), "2": (0.03, 0), "3": (0.05, 0.02)},
     "PitObjectDetail": {"0": (0, 0), "1": (0.25, 0), "2": (0.5, 0.05), "3": (1.05, 0.1)},
     "FoliageDetail": {"0": (0, 0), "1": (0.1, 0.2), "2": (0.2, 0.5), "3": (0.39, 0.97)},
-    "DNSMEnable": {"0": (0, 0), "1": (3.9, 0.7)},
+    "DNSMEnable": {"0": (0, 0), "1": (3.51, 0.64)},           # 7 Dec and 8 Dec sweeps averaged
     "HeadlightLevel": {"0": (0, 0), "1": (0, 0), "2": (0, 0)},
-    "ShaderQuality": {"0": (0, 0), "1": (0.2, 0.2), "2": (0.22, 0.46), "3": (0.3, 1.0)},
+    "ShaderQuality": {"0": (0, 0), "1": (0.2, 0.2), "2": (0.22, 0.75), "3": (0.3, 1.25)},   # 2 and 3: 8 Dec sweep
     "SSAO": {"0": (0, 0), "1": (0.13, 0.61)},
     "TwoPassTrees": {"0": (0, 0), "1": (0, 0.02)},
     # measured 7 Dec 2026 on the reference PC (own triples, night dry, 2 paired runs each): fps change turned
     # into main-thread ms (the run was CPU limited), GPU ms from PresentMon
     "ShadowDetail": {"0": (0, 0), "1": (0.45, 0)},
     "SSRLevel": {"0": (0, 0), "1": (0, 3.45), "2": (0.68, 4.95)},
-    "ParticleDetail": {"0": (0, 0), "1": (0.45, 0.02), "2": (0.94, 0.03)},
+    "ParticleDetail": {"0": (0, 0), "1": (0.82, 0.02), "2": (1.05, 0.03)},    # 7 and 8 Dec averaged
     "VirtualMirrors": {"0": (0, 0), "1": (0.05, 0)},
     "MirrorDetail": {"0": (0, 0), "1": (0.27, 0.38)},
     "HeadlightsInMirrors": {"0": (0, 0), "1": (0.07, 0)},
@@ -44,27 +44,53 @@ TABLE = {
     "DynamicShadowMaps": {"0": (0, 0), "1": (1.5, 1.5)},
     "SteeringWheel": {"0": (0, 0), "1": (0.05, 0.05), "2": (0.05, 0.05), "3": (0.05, 0.05)},
     "DriverHands": {"0": (0, 0), "1": (0.1, 0.05)},
+    # measured 8 Dec 2026 (full sweep, own triples, night rain): turning it off moves work onto the main thread
+    "ParallelSorting": {"0": (2.09, 0), "1": (0, 0)},
+}
+# sliders whose cost isn't a straight line: (value, cpu ms, gpu ms) from the cheapest end, read between points.
+# Measured 8 Dec 2026 on the reference PC (full sweep plus two rounds of single runs, own triples, night rain,
+# a 60-car field): cars past about 30 hardly cost more, since only so many are in view at once, and each
+# cockpit mirror costs about 2 ms of main-thread time as it draws the scene again.
+CURVES = {
+    "MaxCockpitMirrors": [(0, 0, 0), (1, 3.26, 0.88), (2, 5.39, 1.98), (3, 6.69, 2.93), (4, 8.7, 4.05)],
+    "MaxCarsToDraw": [(0, 0, 0), (10, 2.7, 0.26), (15, 4.7, 0.42), (20, 5.44, 0.52), (30, 6.65, 0.78),
+                      (40, 6.81, 0.83), (64, 6.81, 0.83)],
+    "MaxCarsToDrawInMirrors": [(0, 0, 0), (2, 0.1, 0.02), (4, 0.4, 0.1), (6, 1.0, 0.2), (8, 1.6, 0.32),
+                               (64, 5.09, 0.88)],
 }
 # per unit (cpu ms, gpu ms) for sliders
 LINEAR = {
-    "MaxCarsToDraw": (0.12, 0.03),
-    "MaxCarsToDrawInMirrors": (0.14, 0.02),        # measured with 3 cockpit mirrors
-    "MaxCockpitMirrors": (1.29, 1.0),              # measured: 3 mirrors to 1 gained 8.5 fps
     "MaxPitObjsToDraw": (0.01, 0.0),
 }
 MEASURED = {"CarDetail", "ObjectDetail", "GrandstandDetail", "WeekendDetail", "CrowdDetail", "PitObjectDetail",
             "FoliageDetail", "DNSMEnable", "HeadlightLevel", "ShaderQuality", "SSAO", "TwoPassTrees",
             "MaxCarsToDraw", "ShadowDetail", "SSRLevel", "ParticleDetail", "VirtualMirrors", "MirrorDetail",
             "HeadlightsInMirrors", "HeatHaze", "EnableHDR", "DepthOfField", "EnableTireMarks", "MaxCockpitMirrors",
-            "MaxCarsToDrawInMirrors"}
-# anti-aliasing: share of GPU time
-AA = {("0", None): 0, ("2", None): 0.02, ("3", None): 0.04, ("1", "2"): 0.10, ("1", "4"): 0.22, ("1", "8"): 0.45}
+            "MaxCarsToDrawInMirrors", "ParallelSorting", "AntiAliasMethod", "MSAASamples"}
+# anti-aliasing: share of GPU time, measured 8 Dec 2026 (six single runs and the full sweep agreed)
+AA = {("0", None): 0, ("2", None): 0.03, ("3", None): 0.085, ("1", "2"): 0.055, ("1", "4"): 0.11, ("1", "8"): 0.265}
 NIGHT_OFF = {"DynamicShadowMaps"}       # day-only effects cost nothing at night
 DAY_OFF = {"DNSMEnable", "HeadlightsInMirrors"}
 
 
 def known(key):
-    return key in TABLE or key in LINEAR or key in ("AntiAliasMethod", "MSAASamples")
+    return key in TABLE or key in LINEAR or key in CURVES or key in ("AntiAliasMethod", "MSAASamples")
+
+
+def curve(key, value):
+    """(cpu ms, gpu ms) of a CURVES slider at `value`: read between the measured points, flat past the ends."""
+    pts = CURVES[key]
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0.0, 0.0
+    if v <= pts[0][0]:
+        return pts[0][1], pts[0][2]
+    for (x0, c0, g0), (x1, c1, g1) in zip(pts, pts[1:]):
+        if v <= x1:
+            t = (v - x0) / (x1 - x0)
+            return c0 + t * (c1 - c0), g0 + t * (g1 - g0)
+    return pts[-1][1], pts[-1][2]
 
 
 def _cost(settings, scene=None):
@@ -85,6 +111,10 @@ def _cost(settings, scene=None):
         except ValueError:
             continue
         c, g = c + pc * n, g + pg * n
+    for k in CURVES:
+        if k in settings:
+            dc, dg = curve(k, settings[k])
+            c, g = c + dc, g + dg
     method = str(settings.get("AntiAliasMethod", "0"))
     share = AA.get((method, str(settings.get("MSAASamples")) if method == "1" else None), 0)
     return c, g, share
