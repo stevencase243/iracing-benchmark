@@ -48,3 +48,12 @@ def test_scene_bests_keeps_the_fastest_per_screen():
     best, count, last = gui.scene_bests(runs, "s1")
     assert [b[1]["score"]["avg_fps"] for b in best] == [60, 40]
     assert count == 3 and last["time_utc"] == "3"
+
+
+def test_own_triples_1440p_count_as_triples_1440p():
+    own = {"test_mode": "mine", "test_display": {"width": 7680, "height": 1440, "monitors": 3}}
+    assert gui.run_screen_key(own) == "triples-1440p"
+    assert gui.run_screen(own) == "Triples 1440p"
+    odd = {"test_mode": "mine", "test_display": {"width": 3840, "height": 2160, "monitors": 1}}
+    assert gui.run_screen_key(odd) == "mine"
+    assert gui.run_screen(odd).startswith("Own screens 3840x2160")

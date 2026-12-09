@@ -979,6 +979,24 @@ def undo_own():
         return {**m, "kept": kept}
 
 
+def standard_for(width, height, monitors=1):
+    """The standard screen test with this window size and number of screens, or None. Own screens of
+    7680x1440 over 3 screens are Triples 1440p, whatever the view angle."""
+    for key, (_label, w, h, n, _fov) in STANDARDS.items():
+        if (width, height, monitors or 1) == (w, h, n):
+            return key
+    return None
+
+
+def own_standard(ini_path=None):
+    """The standard screen test the user's own screens match, or None."""
+    try:
+        d = Ini(Path(ini_path or default_path())).display()
+    except OSError:
+        return None
+    return standard_for(d["width"], d["height"], d["monitors"])
+
+
 def own_screens(ini_path=None):
     """(short label, longer note) describing the user's own screen setup, e.g. ('7680x1440, 3 screens', ...)."""
     ini_path = Path(ini_path or default_path())
