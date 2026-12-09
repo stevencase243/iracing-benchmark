@@ -210,6 +210,9 @@ class Row(tk.Frame):
                 or est.base[self.key] == self.value:
             self.est_text("")
             return
+        if estimate.beyond_measured(self.key, est.base[self.key], self.value):
+            self.est_text(f"not measured past {estimate.MEASURED_UP_TO[self.key]}")
+            return
         d = est.delta(settings, self.key)
         rough = "" if self.key in estimate.MEASURED else " (rough)"
         if abs(d) < 0.1:

@@ -21,3 +21,10 @@ def test_fewer_mirrors_and_cars_estimate_more_fps():
     est = estimate.Estimator({"score": {"avg_fps": 41.0, "cpu_ms": 24.0, "gpu_ms": 18.5}, "settings": base})
     assert est.fps(dict(base, MaxCockpitMirrors="1")) > est.fps(dict(base, MaxCockpitMirrors="2")) > 41.0
     assert est.fps(dict(base, MaxCarsToDraw="64")) == pytest.approx(est.fps(dict(base, MaxCarsToDraw="40")))
+
+
+def test_cars_past_measured_range_flagged():
+    from irbench import estimate
+    assert estimate.beyond_measured("MaxCarsToDraw", "40", "56")
+    assert not estimate.beyond_measured("MaxCarsToDraw", "20", "40")
+    assert not estimate.beyond_measured("MaxCockpitMirrors", "4")

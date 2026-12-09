@@ -73,6 +73,25 @@ NIGHT_OFF = {"DynamicShadowMaps"}       # day-only effects cost nothing at night
 DAY_OFF = {"DNSMEnable", "HeadlightsInMirrors"}
 
 
+# A CURVES slider is measured only up to here; past it the cost is a guess, so the app says "not measured"
+# instead of showing the flat end of the curve as "no change".
+MEASURED_UP_TO = {"MaxCarsToDraw": 40}
+
+
+def beyond_measured(key, *values):
+    """True when any of the values is past what was measured for this slider."""
+    top = MEASURED_UP_TO.get(key)
+    if top is None:
+        return False
+    for v in values:
+        try:
+            if float(v) > top:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def known(key):
     return key in TABLE or key in LINEAR or key in CURVES or key in ("AntiAliasMethod", "MSAASamples")
 
