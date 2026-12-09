@@ -194,11 +194,26 @@ function results_() {
     monitors: row[c('Monitors')], windows: row[c('Windows')], iracing: row[c('iRacing')],
     replay: row[c('Replay')], screen: screen_(row[c('Test mode')], row[c('Resolution')], row[c('Monitors')]),
     own: isOwn_(row[c('Test mode')]),
-    fingerprint: row[c('Fingerprint')], json: row[c('JSON')],
+    fingerprint: row[c('Fingerprint')], json: row[c('JSON')], old: oldScoring_(row[c('App')]),
     vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null,
     discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || '',
     avatar: (row[c('Discord name')] && avatars[String(row[c('Discord ID')])]) || ''
-  })).sort((a, b) => b.avg - a.avg);
+  })).sort((a, b) => score_(b) - score_(a));
+}
+
+/** The run's score, 3DMark-style: 100 x the frame rate from averaging the frame times of the average fps (3/4)
+ * and the 1% low (1/4). Same as the app's irbench/score.py and the page's score(): keep them in step. */
+function score_(r) {
+  const a = +r.avg, l = +r.low1 > 0 ? +r.low1 : a;
+  return a > 0 ? Math.round(100 / (0.75 / a + 0.25 / l)) : 0;
+}
+
+/** True for runs from app versions before 0.6.1, which also counted the paused start of each pass (their fps
+ * reads about 5% higher than newer runs). */
+function oldScoring_(ver) {
+  const v = String(ver || '0').split('.').map(Number);
+  const n = (v[0] || 0) * 10000 + (v[1] || 0) * 100 + (v[2] || 0);
+  return n < 601;
 }
 
 /** What the page shows for a VR run: the headset runtime and render scale. */

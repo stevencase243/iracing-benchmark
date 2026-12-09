@@ -218,6 +218,7 @@
   .runs .dim { color:var(--dim); }
   .matrix .mk, .matrix .lim { font-size:11px; margin-left:4px; }
   .matrix .mk { color:var(--dim); }
+  .old { color:var(--dim); border-bottom:1px dotted var(--dim); cursor:help; }
   .dbody .fine { margin-top:10px; }
 
   @media (max-width: 1100px) {
@@ -326,6 +327,10 @@ const boardSpec = s => s === VR ? "Each driver's own headset and settings" : FEA
 let all = [], preset = 'Medium', replay = 'daytona-night-rain-v1', screen = 'Standard triples 1440p';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Score, 3DMark-style (same as the app's irbench/score.py and Code.js scores_): 100 x the frame rate from averaging
+// the frame times of avg fps (3/4) and 1% low (1/4). An estimate has no 1% low: it takes 0.9 x its avg.
+const score = r => { const a = +r.avg, l = +r.low1 > 0 ? +r.low1 : 0.9 * a; return a > 0 ? Math.round(100 / (0.75 / a + 0.25 / l)) : NaN; };
+const pts = v => isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
 const fmt = (v, d=1) => (v === '' || v == null || isNaN(v)) ? '–' : Number(v).toFixed(d);
 const median = a => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const short = s => String(s || '').replace(/\(R\)|\(TM\)|NVIDIA |GeForce |AMD |Intel\(R\) |Processor|\d+-Core|CPU/gi, '').replace(/\s+/g, ' ').trim();
@@ -347,7 +352,7 @@ function bindNames(root) {
   root.querySelectorAll('.dlink').forEach(el => el.onclick = e => { e.stopPropagation(); driver(el.dataset.who); });
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const best = rows => rows.reduce((a, r) => (!a || r.avg > a.avg ? r : a), null);
+const best = rows => rows.reduce((a, r) => (!a || score(r) > score(a) ? r : a), null);
 
 function pickScreen(s) { screen = s; controls(); draw(); }
 
@@ -361,7 +366,7 @@ function controls() {
       ${sc.icon ? `<img class="tile" src="${esc(sc.icon)}" alt="">` : '<div class="tile"></div>'}
       <div><div class="cap k">Scene</div><h2>${esc(sc.short)}</h2><div class="track">${esc(sc.track || '')}</div>
         <div class="facts">${fact('Cars', sc.cars && sc.cars + ' AI')}${fact('Conditions', [sc.weather, sc.time].filter(Boolean).join(', '))}
-          ${fact('Results on this scene', String(onScene.length))}${fact('Best on this board', top ? fmt(top.avg) + ' fps' : '–')}</div></div></div>
+          ${fact('Results on this scene', String(onScene.length))}${fact('Best on this board', top ? pts(score(top)) + ' · ' + fmt(top.avg) + ' fps' : '–')}</div></div></div>
     <div class="pick"><div class="cap">Pick a scene</div><div class="scenes">${SCENES.map(x => `<button class="scene${x.id === replay ? ' on' : ''}" data-id="${esc(x.id)}" title="${esc(x.track)}">
       ${x.icon ? `<img src="${esc(x.icon)}" alt="">` : '<span class="noimg"></span>'}
       <span><b>${esc(x.short)}</b><small>${plural(all.filter(r => r.replay === x.id).length, 'result')}</small></span></button>`).join('')}</div></div>
@@ -388,7 +393,7 @@ function controls() {
   $('tabs').innerHTML = PRESETS.map(p => {
     const rs = onScene.filter(r => r.screen === screen && r.preset === p), b = best(rs);
     return `<button class="pre${p === preset ? ' on' : ''}" data-id="${p}"><span class="dot" style="--c:${PRESET_COLOR[p]}"></span><span class="nm">${p}</span>
-      <span class="r">${b ? `<b>${fmt(b.avg)}<small>fps</small></b><span>${isNaN(b.low1) ? '' : fmt(b.low1) + ' 1% low · '}${plural(rs.length, 'result')}</span>` : '<span class="none">No results yet</span>'}</span></button>`;
+      <span class="r">${b ? `<b>${pts(score(b))}</b><span>${fmt(b.avg)} fps · ${isNaN(b.low1) ? '' : fmt(b.low1) + ' 1% low · '}${plural(rs.length, 'result')}</span>` : '<span class="none">No results yet</span>'}</span></button>`;
   }).join('');
   $('tabs').querySelectorAll('.pre').forEach(b => b.onclick = () => { preset = b.dataset.id; controls(); draw(); });
 }
@@ -415,7 +420,7 @@ function spreadChart(vals) {
 function summary(rows) {
   const b = rows[0], avg = rows.map(r => +r.avg).filter(x => x > 0), lows = rows.map(r => r.low1).filter(x => x > 0);
   $('summary').innerHTML = `<h3>${esc(boardTitle(screen))}</h3><div class="sub2"><span class="dot" style="--c:${PRESET_COLOR[preset]}"></span> ${esc(preset)} · ${esc(sceneOf(replay).short)}</div>
-    ${b ? `<div class="lead"><div class="cap">Leader</div><div class="fps">${fmt(b.avg)}</div><div class="cap" style="margin-top:4px">avg fps</div>
+    ${b ? `<div class="lead"><div class="cap">Leader</div><div class="fps">${pts(score(b))}</div><div class="cap" style="margin-top:4px">score · ${fmt(b.avg)} avg fps</div>
       <div class="who">${whoPc(b)}</div><div class="hw">${esc(short(b.cpu))} · ${esc(short(b.gpu))}</div></div>`
       : '<div class="lead"><div class="cap">Leader</div><div class="fps" style="color:var(--dim)">–</div><div class="hw" style="margin-top:8px">Nobody has run this yet</div></div>'}
     <div class="trio"><div><b>${rows.length}</b>${rows.length === 1 ? 'Result' : 'Results'}</div><div><b>${fmt(median(avg))}</b>Median fps</div><div><b>${fmt(median(lows))}</b>Median 1% low</div></div>
@@ -436,24 +441,24 @@ function draw() {
     $('out').innerHTML = `<div class="empty"><b>No results yet</b>${base.length ? 'Nothing matches the search.' : 'Run the benchmark app and submit a result to be the first on this board.'}</div>`;
     return;
   }
-  const list = rows.concat(ests).sort((a, b) => b.avg - a.avg);
-  const top = +list[0].avg;
+  const list = rows.concat(ests).sort((a, b) => score(b) - score(a));
+  const top = score(list[0]);
   let pos = 0;
   const disp = (w, h, n, own) => `<td class="hide-m disp">${esc(w)}×${esc(h)}<span class="scr">${+n > 1 ? +n + ' screens' : '1 screen'}${own && DIMS[screen] ? ' · own view angle' : ''}</span></td>`;
   const hw = r => `<td><div class="hw2">${esc(short(r.cpu))}<br><span class="g">${esc(short(r.gpu))}</span></div></td>`;
   const bar = v => `<div class="bar"><i style="width:${Math.max(2, v / top * 100)}%"></i></div>`;
-  $('out').innerHTML = `<div class="tscroll"><table><thead><tr><th class="n">#</th><th>Driver</th><th class="n">Avg fps</th><th class="n">1% low</th>
+  $('out').innerHTML = `<div class="tscroll"><table><thead><tr><th class="n">#</th><th>Driver</th><th class="n" title="3DMark-style: average fps and 1% low combined, times 100">Score</th><th class="n">Avg fps</th><th class="n">1% low</th>
       <th class="n hide-m">CPU ms</th><th class="n hide-m">GPU ms</th><th class="hide-m">Limit</th><th>CPU / GPU</th><th class="hide-m">Display</th></tr></thead><tbody>` +
     list.map(r => { if (r.est) { const f = r.from, dm = DIMS[screen]; return `<tr class="row est" data-fp="${esc(f.fingerprint)}" title="Estimated from this PC's ${esc(boardTitle(f.screen))} ${esc(f.preset)} run (${fmt(f.avg)} fps). Not a measured result.">
       <td class="rk"><span class="estb">est</span></td>
       <td class="drv">${whoPc(r)}<span class="from">from ${esc(boardTitle(f.screen))} · ${esc(f.preset)} · ${fmt(f.avg)} fps</span></td>
-      <td class="n fps"><b>${r.est.mark}${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">–</td>
+      <td class="n fps"><b>${r.est.mark}${pts(score(r))}</b>${bar(score(r))}</td><td class="n">${r.est.mark}${fmt(r.avg)}</td><td class="n">–</td>
       <td class="n hide-m">–</td><td class="n hide-m">–</td><td class="hide-m"><span class="lim ${r.est.lim}">${r.est.lim.toUpperCase()}</span></td>
       ${hw(r)}${disp(dm[0], dm[1], dm[2])}</tr>`; }
       const i = pos++, l = limit(r), m = String(r.resolution || '').match(/(\d+)\D+(\d+)/) || [, '?', '?']; return `<tr class="row" data-fp="${esc(r.fingerprint)}">
       <td class="rk${i < 3 ? ' p' + (i + 1) : ''}">${i + 1}</td>
-      <td class="drv">${whoPc(r)}<span class="date">${esc(r.received || '')}</span></td>
-      <td class="n fps"><b>${fmt(r.avg)}</b>${bar(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
+      <td class="drv">${whoPc(r)}<span class="date">${esc(r.received || '')}${r.old ? ' · <span class="old" title="Measured with an app before 0.6.1, which also counted the paused start of each pass: its fps reads about 5% higher than newer runs">old scoring</span>' : ''}</span></td>
+      <td class="n fps"><b>${pts(score(r))}</b>${bar(score(r))}</td><td class="n">${fmt(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
       <td class="n hide-m">${fmt(r.cpu_ms)}</td><td class="n hide-m">${fmt(r.gpu_ms)}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
       ${hw(r)}${r.vr ? `<td class="hide-m disp">VR headset<span class="scr">${esc([r.vr.runtime, r.vr.scale ? r.vr.scale + '% scale' : ''].filter(Boolean).join(' · ') || 'headset')}</span></td>` : disp(m[1], m[2], r.monitors, r.own)}</tr>`; }).join('') + '</tbody></table></div>';
@@ -637,7 +642,7 @@ google.script.run.withSuccessHandler(list => {
 }).getScenes();
 google.script.run.withSuccessHandler(rows => {
   const nn = v => (v === '' || v == null) ? NaN : +v;
-  all = rows.map(r => Object.assign(r, {avg: +r.avg, low1: nn(r.low1), cpu_ms: nn(r.cpu_ms), gpu_ms: nn(r.gpu_ms)})).sort((a, b) => b.avg - a.avg);
+  all = rows.map(r => Object.assign(r, {avg: +r.avg, low1: nn(r.low1), cpu_ms: nn(r.cpu_ms), gpu_ms: nn(r.gpu_ms)})).sort((a, b) => score(b) - score(a));
   controls(); draw();                 // opens on the Triples 1440p board (estimates fill it until people run it)
 }).getResults();
 </script>
