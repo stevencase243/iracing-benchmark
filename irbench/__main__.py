@@ -37,7 +37,8 @@ def main(argv):
     preset = opt("--preset", "medium")
     passes, seconds, warmup = int(opt("--passes", 3)), int(opt("--seconds", 45)), int(opt("--warmup", 30))
     nick = opt("--nick", "")
-    scene_id, screen = opt("--scene"), opt("--screen", "1080p")
+    scene_id, screen_given = opt("--scene"), opt("--screen")
+    screen = screen_given or "1080p"
     scene_list = scenes.load()
     scene = next((x for x in scene_list if x["id"] == scene_id), scene_list[0])
     say = lambda s: print(f"[{s['time']}] {s['msg']}", flush=True)
@@ -58,7 +59,7 @@ def main(argv):
             if resume_id:
                 s = sweep.Sweep.resume(resume_id, status=say, launcher=press, confirm=ask)
             else:
-                s = sweep.Sweep(sweep_kind, scene, goal, mode=opt("--screen", "vr"), status=say, launcher=press,
+                s = sweep.Sweep(sweep_kind, scene, goal, mode=screen_given or "vr", status=say, launcher=press,
                                 confirm=ask)
             print(f"Sweep {s.id}")
             print(s.run())
