@@ -13,7 +13,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from . import account, charts, engine, estimate, inifile, login, options, presets, scenes, timeline, upload
-from . import cputemp
+from . import cputemp, score
 from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
 from . import screen_tiles
@@ -916,6 +916,16 @@ class App(ctk.CTk):
         self.verdict.pack()
         self.verdict_sub = tk.Label(left, text="", font=tkfont(11), fg=MUTED, bg=CARD)
         self.verdict_sub.pack()
+        pts = tk.Frame(left, bg=CARD)
+        pts.pack(fill="x", padx=_px(14), pady=(_px(8), 0))
+        self.res_pts = {}
+        for i, k in enumerate(("Score", "CPU score", "GPU score")):     # the lower of CPU and GPU is coloured
+            f = tk.Frame(pts, bg=CARD)
+            f.grid(row=0, column=i, sticky="ew")
+            pts.grid_columnconfigure(i, weight=1)
+            tk.Label(f, text=k, font=tkfont(11), fg=MUTED, bg=CARD).pack()
+            self.res_pts[k] = tk.Label(f, text="–", font=tkfont(17 if k == "Score" else 14, "bold"), fg=TEXT, bg=CARD)
+            self.res_pts[k].pack()
         tk.Frame(left, bg=LINE, height=1).pack(fill="x", padx=_px(20), pady=(_px(12), _px(10)))
         nums = tk.Frame(left, bg=CARD)
         nums.pack(fill="x", padx=_px(14))
@@ -1009,6 +1019,14 @@ class App(ctk.CTk):
         self.gauge.set(sc["avg_fps"], color=pcolor(preset_name(r), ACCENT))
         self.res_nums["You"].configure(text=f"{sc['avg_fps']:.1f}", fg=pcolor(preset_name(r), ACCENT))
         self.res_nums["1% low"].configure(text=f"{sc.get('low1_fps') or 0:.1f}")
+        pts = score.scores(sc)
+        lower = None
+        if pts["cpu_score"] and pts["gpu_score"]:
+            lower = "CPU score" if pts["cpu_score"] < pts["gpu_score"] else "GPU score"
+        for k, key in (("Score", "score"), ("CPU score", "cpu_score"), ("GPU score", "gpu_score")):
+            self.res_pts[k].configure(text=score.fmt(pts[key]),
+                                      fg=pcolor(preset_name(r), ACCENT) if k == "Score" else
+                                      (CPU_COLOR if k == "CPU score" else GPU_COLOR) if k == lower else TEXT)
         for k in ("League avg", "Best, same CPU"):
             self.res_nums[k].configure(text="…")
         self.verdict.configure(text="")

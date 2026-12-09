@@ -198,7 +198,14 @@ function results_() {
     vr: row[c('Test mode')] === 'vr' ? vrInfo_(row[c('JSON')]) : null,
     discord_name: row[c('Discord name')] || '', pc_name: row[c('PC name')] || '',
     avatar: (row[c('Discord name')] && avatars[String(row[c('Discord ID')])]) || ''
-  })).sort((a, b) => b.avg - a.avg);
+  })).sort((a, b) => score_(b) - score_(a));
+}
+
+/** The run's score, 3DMark-style: 100 x the frame rate from averaging the frame times of the average fps (3/4)
+ * and the 1% low (1/4). Same as the app's irbench/score.py and the page's score(): keep them in step. */
+function score_(r) {
+  const a = +r.avg, l = +r.low1 > 0 ? +r.low1 : a;
+  return a > 0 ? Math.round(100 / (0.75 / a + 0.25 / l)) : 0;
 }
 
 /** True for runs from app versions before 0.6.1, which also counted the paused start of each pass (their fps
