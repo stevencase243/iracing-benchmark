@@ -54,6 +54,58 @@ def summary(body, limit=6):
     return lines[:limit]
 
 
+SEEN = WORK.parent / "last_version.txt"
+RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=50"
+
+
+def just_updated(current):
+    """The version the user had before, if this is the first start after updating; else None.
+    Remembers `current` for next time. Copies from before 0.6.5 never wrote the file, so then the helper's
+    log saying it just updated to this version is the sign (the old version itself isn't known)."""
+    prev = None
+    try:
+        prev = SEEN.read_text().strip() or None
+    except OSError:
+        log = WORK / "update.log"
+        try:
+            last = [ln for ln in log.read_text(errors="replace").splitlines() if ln.strip()][-1]
+            if last.endswith(f"Updated to {current}"):
+                prev = "?"
+        except (OSError, IndexError):
+            pass
+    try:
+        SEEN.parent.mkdir(parents=True, exist_ok=True)
+        SEEN.write_text(current)
+    except OSError:
+        pass
+    if prev == "?" or (prev and newer(current, prev)):
+        return prev
+    return None
+
+
+def changes_since(prev, current, releases):
+    """[(version, [bullets], page)] for every release after `prev` up to `current`, newest first. With prev '?'
+    (not known), only `current` itself."""
+    out = []
+    for rel in releases:
+        tag = rel.get("tag_name", "")
+        if rel.get("draft") or rel.get("prerelease") or newer(tag, current):
+            continue
+        if prev == "?" and version_tuple(tag) != version_tuple(current):
+            continue
+        if prev != "?" and not newer(tag, prev):
+            continue
+        out.append((tag.lstrip("v"), summary(rel.get("body"), limit=20), rel.get("html_url")))
+    out.sort(key=lambda x: version_tuple(x[0]), reverse=True)
+    return out
+
+
+def fetch_changes(prev, current, timeout=10):
+    req = urllib.request.Request(RELEASES, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return changes_since(prev, current, json.loads(r.read().decode()))
+
+
 def check(current, timeout=10):
     """The latest release if it's newer than `current`: {'version','url','size','notes'}; else None."""
     req = urllib.request.Request(API, headers=HEADERS)
