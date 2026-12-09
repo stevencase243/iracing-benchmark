@@ -72,7 +72,7 @@ def _main_thread(perf_text):
     for r in rows[1:]:
         t = _stamp(r[0], "%m/%d/%Y %H:%M:%S.%f") if r else None
         vals = [_num(r[i]) for i in cols if i < len(r)]
-        vals = [v for v in vals if v is not None]
+        vals = [v for v in vals if v is not None and v <= 100.5]      # over 100%: a reused counter slot, not real
         if t is None or not vals:
             continue
         t0 = t0 if t0 is not None else t

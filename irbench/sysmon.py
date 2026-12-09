@@ -103,8 +103,12 @@ def summarise(stem):
                         core_load[core] = statistics.mean(s)
                     elif name.endswith("% Processor Performance"):
                         core_clk[core] = statistics.mean(s) * base_mhz() / 100
-                elif name.startswith(f"Thread({SIM}"):
-                    threads[name] = statistics.mean(s)
+                elif name.startswith(f"Thread({SIM}") and name.endswith("% Processor Time"):
+                    # Windows reuses a thread's counter slot when threads come and go, which shows up as
+                    # samples of 1000% or more; one thread can't use more than one core, so drop those
+                    s = [x for x in s if x <= 100.5]
+                    if s:
+                        threads[name] = statistics.mean(s)
                 elif name.endswith("% DPC Time"):
                     out["dpc_pct"], out["dpc_max"] = statistics.mean(s), max(s)
                 elif name.endswith("% Interrupt Time"):
@@ -125,7 +129,7 @@ def summarise(stem):
                     out["busiest_core_clock_mhz"] = core_clk.get(out["busiest_core"])
             if threads:
                 top = sorted(threads.values(), reverse=True)
-                out["main_thread_pct"] = top[0]
+                out["main_thread_pct"] = min(100.0, top[0])
                 out["thread2_pct"] = top[1] if len(top) > 1 else None
                 out["threads_over_10pct"] = sum(1 for t in top if t > 10)
     gpu = Path(f"{stem}_gpu.csv")
