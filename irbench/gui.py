@@ -13,7 +13,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from . import account, charts, engine, estimate, inifile, login, options, presets, scenes, timeline, upload
-from . import cputemp, score
+from . import cputemp, score, update
 from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
 from . import screen_tiles
@@ -279,6 +279,64 @@ class App(ctk.CTk):
         self._own_sig = {}
         self.after(2000, self.watch_own)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
+        threading.Thread(target=self.check_update, daemon=True).start()
+
+    # ---------- updates ----------
+    def check_update(self):
+        """Ask GitHub for the latest release, off the UI thread; quietly skip when offline."""
+        if not update.app_dir():
+            return
+        try:
+            info = update.check(engine.__version__)
+        except Exception:
+            return
+        if info:
+            self.q.put({"update": info})
+
+    def show_update(self, info):
+        self.update_info = info
+        self.update_btn.configure(text=f"Update to {info['version']}", state="normal")
+        self.update_btn.grid(row=0, column=1, sticky="e", padx=(0, _px(10)))
+
+    def start_update(self):
+        info = self.update_info
+        if not info or getattr(self, "_updating", False):
+            return
+        if self.run_obj or getattr(self, "sweep_busy", False):
+            messagebox.showinfo("Update", "Let the test or sweep finish (or stop it) first, then update.", parent=self)
+            return
+        notes = "\n".join(f"•  {n}" for n in info["notes"]) or "See the release page for what's new."
+        mb = info["size"] / 1e6
+        if not messagebox.askyesno(
+                f"Update to {info['version']}",
+                f"You have {engine.__version__}. What's new in {info['version']}:\n\n{notes}\n\n"
+                f"Download {mb:.0f} MB, close the app, update it and open it again? "
+                "Your results, settings and sign-in stay as they are.", parent=self):
+            return
+        self._updating = True
+        self.update_btn.configure(text="Downloading... 0%", state="disabled")
+
+        def work():
+            try:
+                new = update.download(info, lambda f: self.q.put({"update_progress": f}))
+                self.q.put({"update_ready": str(new)})
+            except Exception as e:
+                self.q.put({"update_failed": str(e)})
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_update(self, new_dir):
+        try:
+            update.apply_and_restart(new_dir, self.update_info["version"])
+        except Exception as e:
+            self.update_failed(str(e))
+            return
+        self.update_btn.configure(text="Restarting...")
+        self.after(300, lambda: (self.destroy(), os._exit(0)))   # the helper waits for this process to end
+
+    def update_failed(self, why):
+        self._updating = False
+        self.update_btn.configure(text=f"Update to {self.update_info['version']}", state="normal")
+        messagebox.showerror("Update", f"Couldn't update: {why}\n\nYour app is unchanged.", parent=self)
 
     # ---------- scenes ----------
     def refresh_scenes(self):
@@ -374,6 +432,9 @@ class App(ctk.CTk):
         words.pack(side="left", padx=(_px(12), 0))
         tk.Label(words, text="iRacing", font=tkfont(22, "bold"), fg=TEXT, bg=SIDE).pack(anchor="w")
         tk.Label(words, text="B E N C H M A R K", font=tkfont(10, "bold"), fg=ACCENT, bg=SIDE).pack(anchor="w")
+        self.update_btn = ctk.CTkButton(bar, text="", height=34, font=font(13, "bold"), fg_color=GOOD,
+                                        hover_color=GOOD, text_color="#0b1a10", command=self.start_update)
+        self.update_info = None          # shown only once GitHub has a newer release
         nav = tk.Frame(bar, bg=SIDE)
         nav.grid(row=0, column=2, sticky="e")
         self.nav = {}
@@ -1753,6 +1814,18 @@ class App(ctk.CTk):
                     continue
                 if s.get("hotkey") == "stop":
                     self.stop()
+                    continue
+                if "update" in s:
+                    self.show_update(s["update"])
+                    continue
+                if "update_progress" in s:
+                    self.update_btn.configure(text=f"Downloading... {s['update_progress']:.0%}")
+                    continue
+                if "update_ready" in s:
+                    self.finish_update(s["update_ready"])
+                    continue
+                if "update_failed" in s:
+                    self.update_failed(s["update_failed"])
                     continue
                 if "scenes" in s:
                     self.scenes = s["scenes"]
