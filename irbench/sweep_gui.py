@@ -59,6 +59,17 @@ def level_label(key, level):
     return str(level)
 
 
+HOURS = {"calibration": 1.5, "remaining": 1.5, "full": 3.0}
+
+
+def finish_text(hours, now=None):
+    """'About 3 h: done around 6:10 PM if you start now.'"""
+    import datetime
+    end = (now or datetime.datetime.now()) + datetime.timedelta(hours=hours)
+    clock = end.strftime("%I:%M %p").lstrip("0")
+    return f"About {hours:g} h: done around {clock} if you start now."
+
+
 KIND_NAMES = {"calibration": "Common settings", "remaining": "Remaining settings", "full": "Full sweep"}
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -207,72 +218,87 @@ class SweepPage:
         m = self.master
         m.grid_columnconfigure(1, weight=1)
         m.grid_rowconfigure(0, weight=1)
-        left = ctk.CTkFrame(m, fg_color=G.CARD, corner_radius=14, width=360)
+        left = ctk.CTkScrollableFrame(m, fg_color=G.CARD, corner_radius=14, width=340, scrollbar_button_color=G.CARD,
+                                      scrollbar_button_hover_color=G.LINE)
         left.grid(row=0, column=0, sticky="nsw", padx=(0, 18))
-        left.grid_propagate(False)
         pad = dict(padx=18, anchor="w")
-        ctk.CTkLabel(left, text="Settings sweep", font=G.font(20, "bold"), text_color=G.TEXT).pack(
-            pady=(18, 2), **pad)
-        ctk.CTkLabel(left, text="Measures what each graphics setting costs on your PC, in milliseconds of CPU and "
-                     "GPU work per frame, by running the benchmark replay with one change at a time.",
-                     font=G.font(12), text_color=G.MUTED, wraplength=320, justify="left").pack(**pad)
-        ctk.CTkLabel(left, text="Which settings", font=G.font(12, "bold"), text_color=G.TEXT).pack(
-            pady=(14, 0), **pad)
+        self.app.mode_banner(left, test=False).pack(fill="x", padx=18, pady=(14, 0))
+        # 1. the goal, and the quick way to it
+        ctk.CTkLabel(left, text="Hit my fps goal", font=G.font(20, "bold"), text_color=G.TEXT).pack(pady=(14, 2), **pad)
+        ctk.CTkLabel(left, text="Changes from your own iRacing settings to reach the goal, with the fps each one "
+                     "should give. You can test them before anything is changed.", font=G.font(12),
+                     text_color=G.MUTED, wraplength=310, justify="left").pack(pady=(0, 8), **pad)
+        G.worst_case_note(left, G.CARD, 300).pack(fill="x", padx=18, pady=(0, 10))
+        btn = self.app.build_goal(left, G.CARD)
+        btn.configure(command=self.recommend)
+        # 2. measuring every setting on this PC, for exact numbers
+        tk.Frame(left, bg=G.LINE, height=1).pack(fill="x", padx=18, pady=(18, 12))
+        ctk.CTkLabel(left, text="Measure my PC", font=G.font(17, "bold"), text_color=G.TEXT).pack(**pad)
+        ctk.CTkLabel(left, text="Runs the replay over and over, one setting changed at a time, hands-off. "
+                     "Recommendations then use your own numbers instead of estimates.", font=G.font(12),
+                     text_color=G.MUTED, wraplength=310, justify="left").pack(pady=(0, 8), **pad)
+        ctk.CTkLabel(left, text="Which settings", font=G.font(12, "bold"), text_color=G.TEXT).pack(**pad)
         self.kind_menu = ctk.CTkOptionMenu(left, values=[label for _k, label in SWEEP_KINDS], fg_color=G.CARD2,
-                                           button_color=G.LINE, text_color=G.TEXT, width=320,
-                                           dynamic_resizing=False)
-        self.kind_menu.set(SWEEP_KINDS[0][1])
+                                           button_color=G.LINE, text_color=G.TEXT, width=300,
+                                           dynamic_resizing=False, command=lambda _l: self.show_finish())
+        self.kind_menu.set(SWEEP_KINDS[-1][1])
         self.kind_menu.pack(pady=(4, 0), **pad)
-        ctk.CTkLabel(left, text="Common: the 16 settings that usually cost the most. Remaining: every other "
-                     "setting; after a common sweep, its results are combined with that sweep's, as long as your "
-                     "settings haven't changed since. Full: both. The list is on the right.", font=G.font(11), text_color=G.DIM, wraplength=320,
+        ctk.CTkLabel(left, text="Full measures every setting. Common is the 16 that cost the most; Remaining adds "
+                     "the rest later.", font=G.font(11), text_color=G.DIM, wraplength=310,
                      justify="left").pack(**pad)
-        row = ctk.CTkFrame(left, fg_color="transparent")
-        row.pack(fill="x", pady=(12, 0), padx=18)
-        ctk.CTkLabel(row, text="FPS goal", font=G.font(12, "bold"), text_color=G.TEXT).pack(side="left")
-        self.goal = ctk.CTkEntry(row, width=64, justify="center", fg_color=G.CARD2, border_color=G.LINE)
-        self.goal.insert(0, str(DEFAULT_GOAL))
-        self.goal.pack(side="left", padx=10)
+        ctk.CTkLabel(left, text="Replay", font=G.font(12, "bold"), text_color=G.TEXT).pack(pady=(10, 0), **pad)
         titles = [s["title"] for s in self.app.scenes]
         from . import estimate
         default = default_scene_title(self.app.scenes, estimate.latest_profile())
         self.scene_menu = ctk.CTkOptionMenu(left, values=titles or [""], fg_color=G.CARD2, button_color=G.LINE,
-                                            text_color=G.TEXT, width=320)
+                                            text_color=G.TEXT, width=300)
         self.scene_menu.set(default)
-        self.scene_menu.pack(pady=(12, 0), **pad)
-        ctk.CTkLabel(left, text="Display mode", font=G.font(12, "bold"), text_color=G.TEXT).pack(
-            pady=(12, 0), **pad)
+        self.scene_menu.pack(pady=(4, 0), **pad)
+        ctk.CTkLabel(left, text="Screen test", font=G.font(12, "bold"), text_color=G.TEXT).pack(pady=(10, 0), **pad)
         labels = list(self.app.MODES)
         home = self.app.mode_menu.get() if getattr(self.app, "mode_menu", None) else ""
         self.mode_pick = ctk.CTkOptionMenu(left, values=labels, fg_color=G.CARD2, button_color=G.LINE,
-                                           text_color=G.TEXT, width=320, dynamic_resizing=False,
+                                           text_color=G.TEXT, width=300, dynamic_resizing=False,
                                            command=lambda _l: self.show_checklist())
         self.mode_pick.set(home if home in labels else labels[0])
         self.mode_pick.pack(pady=(4, 0), **pad)
-        ctk.CTkLabel(left, text="Every test runs in this mode, from your own settings for it (VR file in VR, "
-                     "else the monitor one). Results are kept per mode.", font=G.font(11), text_color=G.DIM,
-                     wraplength=320, justify="left").pack(**pad)
         ctk.CTkLabel(left, text="BEFORE YOU START", font=G.font(11, "bold"), text_color=G.DIM).pack(
-            pady=(16, 2), **pad)
+            pady=(12, 2), **pad)
         self.check_box = ctk.CTkFrame(left, fg_color="transparent")
         self.check_box.pack(fill="x")
         self.show_checklist()
         bt = ctk.CTkFrame(left, fg_color="transparent")
-        bt.pack(fill="x", pady=(16, 0), padx=18)
-        self.start_btn = ctk.CTkButton(bt, text="▶  Start sweep", height=38, font=G.font(14, "bold"),
-                                       fg_color=G.ACCENT, hover_color=G.ACCENT_HOVER, command=self.start)
+        bt.pack(fill="x", pady=(12, 0), padx=18)
+        self.start_btn = ctk.CTkButton(bt, text="▶  Measure my PC", height=38, font=G.font(14, "bold"),
+                                       fg_color=G.CARD2, hover_color=G.LINE, text_color=G.TEXT, command=self.start)
         self.start_btn.pack(side="left")
         self.stop_btn = ctk.CTkButton(bt, text="Stop", height=38, width=80, fg_color=G.CARD2, hover_color=G.LINE,
                                       text_color=G.TEXT, command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
-        self.resume_btn = ctk.CTkButton(left, text="Resume the stopped sweep", height=34, fg_color=G.CARD2,
+        self.resume_btn = ctk.CTkButton(left, text="Resume the stopped measurement", height=34, fg_color=G.CARD2,
                                         hover_color=G.LINE, text_color=G.TEXT, command=self.resume)
-        self.progress = ctk.CTkLabel(left, text="", font=G.font(12, "bold"), text_color=G.ACCENT, wraplength=320,
+        self.progress = ctk.CTkLabel(left, text="", font=G.font(12, "bold"), text_color=G.ACCENT, wraplength=310,
                                      justify="left")
-        self.progress.pack(side="bottom", pady=(0, 18), **pad)
+        self.progress.pack(pady=(10, 14), **pad)
+        self.show_finish()
 
         self.right = ctk.CTkScrollableFrame(m, fg_color=G.CARD, corner_radius=14)
         self.right.grid(row=0, column=1, sticky="nsew")
+
+    def show_finish(self):
+        """Before a start: when the picked measurement would end if started now."""
+        if self.thread is not None and self.thread.is_alive():
+            return
+        scenario = next(k for k, label in SWEEP_KINDS if label == self.kind_menu.get())
+        self.progress.configure(text=finish_text(HOURS[scenario]), text_color=self.G.MUTED)
+
+    def recommend(self):
+        """Recommend from the measured sweep shown on the right when there is one, else from the estimates."""
+        p = getattr(self, "shown", None)
+        if p:
+            self.find_for_goal(p)
+        else:
+            self.app.recommend()
 
     def mode(self):
         """The display mode picked for the sweep ("vr", "mine" or a standard screen test's key)."""
@@ -283,7 +309,7 @@ class SweepPage:
             w.destroy()
         for line in checklist(self.mode()):
             self.ctk.CTkLabel(self.check_box, text="•  " + line, font=self.G.font(12), text_color=self.G.MUTED,
-                              wraplength=320, justify="left").pack(padx=18, anchor="w")
+                              wraplength=290, justify="left").pack(padx=18, anchor="w")
 
     # ---------- results ----------
     def refresh(self):
@@ -325,42 +351,60 @@ class SweepPage:
                 ctk.CTkLabel(row, text="(an older sweep: Find settings uses this one)", font=G.font(11),
                              text_color=G.DIM).pack(side="left")
         if not profile:
-            ctk.CTkLabel(self.right, text="No sweep yet. Start one on the left: the common settings sweep takes "
-                         "about 1.5 hours and needs no clicks once it's going.", font=G.font(13), text_color=G.MUTED,
-                         wraplength=640, justify="left").pack(pady=16, **pad)
+            self.shown = None
+            ctk.CTkLabel(self.right, text="Your PC hasn't been measured yet", font=G.font(18, "bold"),
+                         text_color=G.TEXT).pack(pady=(14, 0), **pad)
+            ctk.CTkLabel(self.right, text="Until it is, Recommend settings works from estimates: costs measured on a "
+                         "reference PC and scaled to yours (within about 15% of real runs there). Measure my PC replaces them "
+                         "with your own numbers and needs no clicks once it's going.", font=G.font(13),
+                         text_color=G.MUTED, wraplength=640, justify="left").pack(pady=(2, 8), **pad)
             self.legend()
             return
         b = profile["baseline"]
+        self.shown = profile
+        when, _kind = _when_and_kind(profile.get("sweep", ""))
         ctk.CTkLabel(self.right, text="What each setting costs on your PC", font=G.font(18, "bold"),
                      text_color=G.TEXT).pack(pady=(14, 0), **pad)
-        ctk.CTkLabel(self.right, text=(f"Your settings: CPU {b.get('cpu_ms') or 0:.2f} ms, GPU "
-                                       f"{b.get('gpu_ms') or 0:.2f} ms per frame (work {b.get('work_ms') or 0:.2f} "
-                                       f"ms, worst 1% {b.get('work_p99_ms') or 0:.2f} ms), "
-                                       + where_measured(profile)), font=G.font(12),
+        w0 = b.get("work_ms") or 0
+        ctk.CTkLabel(self.right, text=(f"Measured on {when}, {where_measured(profile).rstrip('.')}. Your own settings ran at about "
+                                       f"{1000 / w0:.0f} fps. " if w0 else f"Measured on {when}. ") +
+                     "Recommend settings on the left now uses these numbers.", font=G.font(12),
                      text_color=G.MUTED, wraplength=640, justify="left").pack(**pad)
+        self.cost_table(cost_rows(profile))
+        details = ctk.CTkFrame(self.right, fg_color="transparent")
+        link = ctk.CTkLabel(self.right, text="Show details ›", font=G.font(11), text_color=G.MUTED, cursor="hand2")
+        link.pack(pady=(10, 0), **pad)
+
+        def toggle(_e=None):
+            if details.winfo_manager():
+                details.pack_forget()
+                link.configure(text="Show details ›")
+            else:
+                details.pack(fill="x", after=link)
+                link.configure(text="Hide details ‹")
+        link.bind("<Button-1>", toggle)
+        ctk.CTkLabel(details, text=(f"Your settings: CPU {b.get('cpu_ms') or 0:.2f} ms, GPU "
+                                    f"{b.get('gpu_ms') or 0:.2f} ms per frame (work {w0:.2f} ms, worst 1% "
+                                    f"{b.get('work_p99_ms') or 0:.2f} ms)."), font=G.font(12),
+                     text_color=G.DIM, wraplength=640, justify="left").pack(**pad)
         runs = profile.get("baseline_runs") or []
         if len(runs) >= 2:
-            ctk.CTkLabel(self.right, text=(f"Baseline drift over the sweep: {min(runs):.2f}–{max(runs):.2f} ms "
-                                           f"({len(runs)} baseline runs, noise ±{profile.get('noise_ms', 0):.2f} "
-                                           "ms)."), font=G.font(12), text_color=G.DIM).pack(**pad)
+            ctk.CTkLabel(details, text=(f"Baseline drift over the sweep: {min(runs):.2f}–{max(runs):.2f} ms "
+                                        f"({len(runs)} baseline runs, noise ±{profile.get('noise_ms', 0):.2f} "
+                                        "ms)."), font=G.font(12), text_color=G.DIM).pack(**pad)
         if profile.get("merged_from"):
-            ctk.CTkLabel(self.right, text=("Combines this sweep with your earlier sweep "
-                                           f"{', '.join(profile['merged_from'])}, which started from the same "
-                                           "settings."), font=G.font(12), text_color=G.DIM, wraplength=640,
+            ctk.CTkLabel(details, text=("Combines this sweep with your earlier sweep "
+                                        f"{', '.join(profile['merged_from'])}, which started from the same "
+                                        "settings."), font=G.font(12), text_color=G.DIM, wraplength=640,
                          justify="left").pack(**pad)
-        ctk.CTkLabel(self.right, text=NEUTRAL_NOTE, font=G.font(11), text_color=G.DIM, wraplength=640,
-                     justify="left").pack(pady=(2, 8), **pad)
-        goal_row = ctk.CTkFrame(self.right, fg_color="transparent")
-        goal_row.pack(fill="x", padx=16)
-        ctk.CTkButton(goal_row, text="Find settings for my goal", height=34, font=G.font(13, "bold"),
-                      fg_color=G.ACCENT, hover_color=G.ACCENT_HOVER,
-                      command=lambda: self.find_for_goal(profile)).pack(side="left")
-        self.cost_table(cost_rows(profile))
+        ctk.CTkLabel(details, text=NEUTRAL_NOTE, font=G.font(11), text_color=G.DIM, wraplength=640,
+                     justify="left").pack(pady=(2, 4), **pad)
+        self.cost_table(cost_rows(profile), parent=details, full=True)
         apps = profile.get("apps") or []
         if apps:
-            ctk.CTkLabel(self.right, text="WHAT ELSE WAS RUNNING (average over the sweep)", font=G.font(11, "bold"),
+            ctk.CTkLabel(details, text="WHAT ELSE WAS RUNNING (average over the sweep)", font=G.font(11, "bold"),
                          text_color=G.DIM).pack(pady=(14, 2), **pad)
-            t = tk.Frame(self.right, bg=G.CARD)
+            t = tk.Frame(details, bg=G.CARD)
             t.pack(fill="x", padx=16)
             for j, h in enumerate(("App", "CPU %", "GPU %", "VRAM MB", "RAM MB")):
                 tk.Label(t, text=h, font=G.tkfont(10, "bold"), fg=G.DIM, bg=G.CARD).grid(row=0, column=j, sticky="w",
@@ -376,7 +420,7 @@ class SweepPage:
     def legend(self):
         """Which settings each kind of sweep tests, with the options each one has."""
         G, ctk = self.G, self.ctk
-        ctk.CTkLabel(self.right, text="WHICH SETTINGS EACH SWEEP TESTS", font=G.font(11, "bold"),
+        ctk.CTkLabel(self.right, text="WHICH SETTINGS EACH MEASUREMENT TESTS", font=G.font(11, "bold"),
                      text_color=G.DIM).pack(pady=(18, 2), padx=16, anchor="w")
         ctk.CTkLabel(self.right, text="Every test restarts the sim, so any setting can be in either list. Common "
                      "settings are the ones that usually cost the most; the full sweep tests both lists.",
@@ -398,27 +442,33 @@ class SweepPage:
                          justify="left").grid(row=i, column=j, sticky="w", padx=6)
             i += 1
 
-    def cost_table(self, rows):
+    def cost_table(self, rows, parent=None, full=False):
+        """Each setting's cost on this PC, the most expensive first: fps change and a bar. full adds the CPU, GPU
+        and VRAM columns (in Details)."""
         G = self.G
-        t = tk.Frame(self.right, bg=G.CARD)
+        t = tk.Frame(parent or self.right, bg=G.CARD)
         t.pack(fill="x", padx=16, pady=(12, 0))
-        heads = ("Setting", "Level", "CPU ms", "GPU ms", "fps", "VRAM MB", "", "")
+        heads = ("Setting", "Level", "fps", "", "CPU ms", "GPU ms", "VRAM MB", "") if full else \
+            ("Setting", "Level", "fps", "", "")
         for j, h in enumerate(heads):
             tk.Label(t, text=h, font=G.tkfont(10, "bold"), fg=G.DIM, bg=G.CARD).grid(row=0, column=j, sticky="w",
                                                                                     padx=6)
         top = max([abs(r["d_work_ms"] or 0) for r in rows] + [0.5])
+        worst = {}
+        for r in rows:
+            worst[r["key"]] = max(worst.get(r["key"], 0), abs(r["d_work_ms"] or 0))
+        rows = sorted(rows, key=lambda r: -worst[r["key"]])          # most expensive settings first, levels in order
         last = None
         for i, r in enumerate(rows, start=1):
             name = r["setting"] if r["key"] != last else ""
             last = r["key"]
-            vals = (name, r["level"], _fmt_ms(r["d_cpu_ms"]), _fmt_ms(r["d_gpu_ms"]),
-                    "" if r["d_fps"] is None else f"{r['d_fps']:+.1f}",
-                    "" if r["d_vram_mb"] is None else f"{r['d_vram_mb']:+.0f}")
+            fps = "" if r["d_fps"] is None else "0" if abs(r["d_fps"]) < 0.05 else f"{r['d_fps']:+.1f}"
+            vals = [name, r["level"], fps]
             for j, v in enumerate(vals):
-                tk.Label(t, text=v, font=G.tkfont(11, "bold" if j == 0 else "normal"),
-                         fg=G.TEXT if j == 0 else G.MUTED, bg=G.CARD).grid(row=i, column=j, sticky="w", padx=6)
+                tk.Label(t, text=v, font=G.tkfont(11 if j != 2 else 12, "bold" if j in (0, 2) else "normal"),
+                         fg=G.TEXT if j != 1 else G.MUTED, bg=G.CARD).grid(row=i, column=j, sticky="w", padx=6)
             bar = tk.Canvas(t, width=140, height=12, bg=G.CARD, highlightthickness=0)
-            bar.grid(row=i, column=6, padx=6)
+            bar.grid(row=i, column=3, padx=6)
             dw = r["d_work_ms"] or 0
             wpx = int(abs(dw) / top * 64)
             color = G.ACCENT if dw > 0 else G.GOOD
@@ -426,15 +476,20 @@ class SweepPage:
                 bar.create_rectangle(70, 2, 70 + wpx, 10, fill=color, outline="") if dw > 0 else \
                     bar.create_rectangle(70 - wpx, 2, 70, 10, fill=color, outline="")
             bar.create_line(70, 0, 70, 12, fill=G.LINE)
+            col = 4
+            if full:
+                for v in (_fmt_ms(r["d_cpu_ms"]), _fmt_ms(r["d_gpu_ms"]),
+                          "" if r["d_vram_mb"] is None else f"{r['d_vram_mb']:+.0f}"):
+                    tk.Label(t, text=v, font=G.tkfont(11), fg=G.MUTED, bg=G.CARD).grid(row=i, column=col, sticky="w",
+                                                                                      padx=6)
+                    col += 1
             how = {"screened": "no cost found", "interpolated": "estimated"}.get(r["how"], "")
-            tk.Label(t, text=how, font=G.tkfont(10), fg=G.DIM, bg=G.CARD).grid(row=i, column=7, sticky="w", padx=6)
+            tk.Label(t, text=how, font=G.tkfont(10), fg=G.DIM, bg=G.CARD).grid(row=i, column=col, sticky="w", padx=6)
 
     def find_for_goal(self, profile):
         sc = next((s for s in self.app.scenes if s["id"] == profile.get("scene")), None)
         if sc:
             self.app.scene = sc
-        self.app.goal.delete(0, "end")
-        self.app.goal.insert(0, self.goal.get())
         self.app.recommend(profile)
 
     # ---------- running ----------
@@ -479,9 +534,9 @@ class SweepPage:
     def start(self):
         from . import sweep
         try:
-            goal = float(self.goal.get())
+            goal = float(self.app.goal.get())
         except ValueError:
-            messagebox.showinfo("FPS goal", "Type the fps you'd like, e.g. 90.")
+            messagebox.showinfo("FPS goal", "Type the fps you'd like at the top, e.g. 90.")
             return
         scenario = next(k for k, label in SWEEP_KINDS if label == self.kind_menu.get())
         mode = self.mode()
@@ -558,7 +613,8 @@ class SweepPage:
                     left = eta_seconds(pl.to_state(), self.durations)
                     total = pl.order + len(pl.queue) + 1
                     self.progress.configure(text=f"{variant_text(s['variant'])}\nTest {pl.order + 1} of about {total}, "
-                                                 f"about {math.ceil(left / 60)} min left")
+                                                 f"{finish_text(left / 3600).split(': ', 1)[1].replace(' if you start now', '')}",
+                                            text_color=self.G.ACCENT)
                     if self._overlay():
                         self.overlay.sweep_progress(pl.order + 1, total, left, variant_text(s["variant"]),
                                                     variant_text(upcoming(pl.to_state())))
