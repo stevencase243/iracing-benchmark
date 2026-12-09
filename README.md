@@ -15,7 +15,7 @@ Your own iRacing settings are always put back afterwards, checked byte for byte.
 From the [latest release](../../releases/latest):
 
 - **First time:** `iRacingBenchmark.zip`, the app plus both benchmark replays (about 270 MB).
-- **Updating:** `iRacingBenchmark-app-only.zip`. The app already copied the replays into `Documents\iRacing\replay` the first time, so it doesn't need them again.
+- **Updating:** from 0.6.3 on, the app updates itself: when a new version is out, an **Update to x.y.z** button appears in the top bar. It shows what's new, downloads the update, restarts the app on the new version, and leaves your results, settings and sign-in as they are. To update by hand, use `iRacingBenchmark-app-only.zip`; the app already copied the replays into `Documents\iRacing\replay` the first time.
 
 Unzip it anywhere, keeping the `_internal` folder next to `iRacingBenchmark.exe`, and start `iRacingBenchmark.exe`. Click **Yes** when Windows asks for administrator rights; they are needed to measure frame times.
 
