@@ -70,22 +70,22 @@ def _spawn(cmd):
     return int(out.stdout.strip())
 
 
-def start(args):
+def start(args, module="irbench"):
     """Start `python -m irbench <args>` as a job; returns {id, log, runner_pid}. The job writes its own record
     (a sandboxed starter's files may not be visible to it, so nothing is handed over in files)."""
     job_id = f"{datetime.now():%Y-%m-%d_%H%M%S}"
-    pid = _spawn([sys.executable, "-u", "-m", "irbench.jobs", "_run", job_id, *args])
+    pid = _spawn([sys.executable, "-u", "-m", "irbench.jobs", "_run", job_id, module, *args])
     return {"id": job_id, "log": str(JOBS / f"{job_id}.log"), "runner_pid": pid}
 
 
-def _run(job_id, args):
+def _run(job_id, module, args):
     """Inside the job: run the benchmark, logging everything, and note how it ended."""
-    job = {"id": job_id, "args": list(args), "started": datetime.now().isoformat(timespec="seconds"),
+    job = {"id": job_id, "module": module, "args": list(args), "started": datetime.now().isoformat(timespec="seconds"),
            "log": str(JOBS / f"{job_id}.log"), "runner_pid": os.getpid()}
     _write(job)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     with open(job["log"], "a", encoding="utf-8") as log:
-        p = subprocess.Popen([sys.executable, "-u", "-m", "irbench", *job["args"]], cwd=str(SOURCE), env=env,
+        p = subprocess.Popen([sys.executable, "-u", "-m", module, *job["args"]], cwd=str(SOURCE), env=env,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                              creationflags=subprocess.CREATE_NO_WINDOW)
         job["pid"] = p.pid
@@ -125,8 +125,12 @@ def main(argv):
         print(f"Started job {job['id']}: python -m irbench {' '.join(rest)}\nLog: {job['log']}\n"
               f"Check it with: python -m irbench.jobs show {job['id']}")
         return 0
+    if cmd == "start-module":
+        job = start(rest[1:], module=rest[0])
+        print(f"Started job {job['id']}: python -m {rest[0]} ...\nCheck it with: python -m irbench.jobs show {job['id']}")
+        return 0
     if cmd == "_run":
-        return _run(rest[0], rest[1:])
+        return _run(rest[0], rest[1], rest[2:])
     if cmd == "list":
         for j in all_jobs():
             print(f"{j['id']}  {state(j):26}  {' '.join(j['args'])}")

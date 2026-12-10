@@ -20,4 +20,4 @@ def test_start_hands_args_on_the_command_line(monkeypatch):
     monkeypatch.setattr(jobs, "_spawn", lambda cmd: seen.setdefault("cmd", cmd) and 42)
     j = jobs.start(["--sweep", "research", "--screen", "mine"])
     assert j["runner_pid"] == 42
-    assert seen["cmd"][-6:] == ["_run", j["id"], "--sweep", "research", "--screen", "mine"]
+    assert seen["cmd"][-7:] == ["_run", j["id"], "irbench", "--sweep", "research", "--screen", "mine"]
