@@ -729,11 +729,11 @@ class App(ctk.CTk):
 
     def preset_row(self, parent, p):
         color = pcolor(p["name"], MUTED)
-        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=47)
-        row.pack(fill="x", padx=_px(22), pady=(0, _px(6)))
+        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=48)
+        row.pack(fill="x", padx=_px(22), pady=(0, _px(4)))
         row.pack_propagate(False)
         inner = tk.Frame(row, bg=CARD2)
-        inner.pack(fill="both", expand=True, padx=_px(14), pady=_px(3))
+        inner.pack(fill="both", expand=True, padx=_px(14), pady=_px(2))
         dot = tk.Canvas(inner, width=_px(10), height=_px(10), bg=CARD2, highlightthickness=0)
         dot.create_oval(0, 0, _px(10), _px(10), fill=color, outline="")
         dot.pack(side="left")
@@ -747,7 +747,7 @@ class App(ctk.CTk):
         fps.pack(side="left")
         unit = tk.Label(top, text="", font=tkfont(11), fg=MUTED, bg=CARD2)
         unit.pack(side="left", padx=(_px(3), 0), pady=(_px(6), 0))
-        sub = tk.Label(r, text="", font=tkfont(10), fg=MUTED, bg=CARD2)
+        sub = tk.Label(r, text="", font=tkfont(11), fg=MUTED, bg=CARD2)
         sub.pack(anchor="e")
         parts = (row, inner, dot, name, r, top, fps, unit, sub)
         for w in parts:
@@ -798,9 +798,10 @@ class App(ctk.CTk):
             mine = [r for r in runs if preset_name(r) == name]
             if mine:
                 r = mine[0]
-                w["fps"].configure(text=f"{r['score']['avg_fps']:.1f}")
-                w["unit"].configure(text="fps")
-                w["sub"].configure(text=f"1% low {r['score'].get('low1_fps', 0):.1f} · {run_day(r)} · "
+                w["fps"].configure(text=score.fmt(score.scores(r["score"])["score"]))
+                w["unit"].configure(text="score")
+                w["sub"].configure(text=f"{r['score']['avg_fps']:.1f} fps · 1% low {r['score'].get('low1_fps', 0):.1f} · "
+                                        f"{run_day(r)} · "
                                         f"{len(mine)} run{'s' if len(mine) > 1 else ''}")
             else:
                 w["fps"].configure(text="")
