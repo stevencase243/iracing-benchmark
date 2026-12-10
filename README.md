@@ -106,6 +106,8 @@ It never sends your Windows user name, file paths or serial numbers.
 
 **Working on the code:** Python 3.12+ on Windows. `pip install -r requirements-dev.txt`, then `python -m irbench` opens the window from source, and `python -m pytest` runs the tests (no iRacing needed). The replays aren't in the repository (200 to 300 MB each, over GitHub's file limit); put the `.rpy` files in `replays/` from a release before building.
 
+**Long runs from the command line:** `python -m irbench.jobs start <the usual irbench arguments>` runs a benchmark or sweep as its own process, so it finishes, puts your settings back and saves its results even if the window or remote session that started it goes away. `python -m irbench.jobs list` and `show <id>` say how it went. `scripts/keep_simrig_online.ps1` (run as administrator, `-Undo` to reverse) stops Windows turning off the network adapter or sleeping during unattended runs.
+
 **Building:** `bash build.sh` (PyInstaller, one folder with the exe and `_internal`). Each release has two zips: `iRacingBenchmark.zip` with the replays and `iRacingBenchmark-app-only.zip` without.
 
 **Adding a scene (leaderboard owner):** launch the replay in iRacing, pick the camera car and pause at the start, then run `python -m irbench.addscene --map <track map picture>`. It gives you the row to paste into the **Scenes** tab of the leaderboard Sheet.
