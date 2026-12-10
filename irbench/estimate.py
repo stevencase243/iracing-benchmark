@@ -78,6 +78,132 @@ DAY_OFF = {"DNSMEnable", "HeadlightsInMirrors"}
 MEASURED_UP_TO = {"MaxCarsToDraw": 64}     # 40, 50 and 64 measured 9 Dec 2026: past 40 is nearly free
 
 
+# ---------- newer measurements without an app update ----------
+# The figures above are the ones the app was built with. Newer ones are published as data/estimates.json in the
+# repository; the app downloads it at start, keeps a copy, and uses it in place of the built-in figures. A file
+# with a newer format than this app understands, or anything malformed, is ignored.
+DATA_FORMAT = 1
+DATA_URL = "https://raw.githubusercontent.com/stevencase243/iracing-benchmark/main/data/estimates.json"
+DATA_CACHE = engine.APPDATA / "estimates.json"
+BUILT_IN = None                 # what the app shipped with, set below; .source says which figures are in use
+source = {"name": "built in", "updated": None}
+
+
+def to_data():
+    """The figures in use, in the estimates.json layout."""
+    return {"format": DATA_FORMAT, "updated": source.get("updated"), "ref_cpu": REF_CPU, "ref_gpu": REF_GPU,
+            "table": {k: {v: list(cg) for v, cg in t.items()} for k, t in TABLE.items()},
+            "curves": {k: [list(p) for p in pts] for k, pts in CURVES.items()},
+            "linear": {k: list(cg) for k, cg in LINEAR.items()},
+            "aa": [[m, n, sh] for (m, n), sh in AA.items()],
+            "measured": sorted(MEASURED), "measured_up_to": dict(MEASURED_UP_TO),
+            "night_off": sorted(NIGHT_OFF), "day_off": sorted(DAY_OFF)}
+
+
+def dumps(data):
+    """estimates.json text with one line per setting, so a person can edit it by hand."""
+    j = lambda x: json.dumps(x)
+    lines = ["{"]
+    items = list(data.items())
+    for i, (k, v) in enumerate(items):
+        end = "," if i < len(items) - 1 else ""
+        if isinstance(v, dict) and v and k in ("table", "curves", "linear", "measured_up_to"):
+            rows = [f'  {j(kk)}: {j(vv)}' for kk, vv in v.items()]
+            lines.append(f' {j(k)}: {{\n' + ",\n".join(" " + r for r in rows) + f'\n }}{end}')
+        elif k == "aa":
+            lines.append(f' {j(k)}: [\n' + ",\n".join(f"  {j(r)}" for r in v) + f'\n ]{end}')
+        else:
+            lines.append(f' {j(k)}: {j(v)}{end}')
+    return "\n".join(lines) + "\n}\n"
+
+
+def _num(x):
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or not -1000 <= x <= 1000:
+        raise ValueError(f"not a sensible number: {x!r}")
+    return x
+
+
+def _pair(cg):
+    if not isinstance(cg, list) or len(cg) != 2:
+        raise ValueError(f"expected [cpu ms, gpu ms], got {cg!r}")
+    return _num(cg[0]), _num(cg[1])
+
+
+def parse(data):
+    """Check estimates data and turn it into the tables; raises ValueError if anything is off. Sections a file
+    leaves out keep the built-in figures."""
+    if not isinstance(data, dict) or not isinstance(data.get("format"), int):
+        raise ValueError("not an estimates file")
+    if data["format"] > DATA_FORMAT:
+        raise ValueError(f"made for a newer app (format {data['format']})")
+    out = {}
+    if "ref_cpu" in data or "ref_gpu" in data:
+        out["ref"] = (_num(data["ref_cpu"]), _num(data["ref_gpu"]))
+    if "table" in data:
+        out["table"] = {str(k): {str(v): _pair(cg) for v, cg in t.items()} for k, t in data["table"].items()}
+    if "curves" in data:
+        curves = {}
+        for k, pts in data["curves"].items():
+            pts = [tuple(_num(x) for x in p) for p in pts]
+            if len(pts) < 2 or any(len(p) != 3 for p in pts) or [p[0] for p in pts] != sorted({p[0] for p in pts}):
+                raise ValueError(f"curve {k}: needs 2+ points [value, cpu, gpu] in rising order")
+            curves[str(k)] = pts
+        out["curves"] = curves
+    if "linear" in data:
+        out["linear"] = {str(k): _pair(cg) for k, cg in data["linear"].items()}
+    if "aa" in data:
+        out["aa"] = {(str(m), None if n is None else str(n)): _num(sh) for m, n, sh in data["aa"]}
+    for name in ("measured", "night_off", "day_off"):
+        if name in data:
+            out[name] = {str(k) for k in data[name]}
+    if "measured_up_to" in data:
+        out["measured_up_to"] = {str(k): _num(v) for k, v in data["measured_up_to"].items()}
+    return out
+
+
+def use(parsed, name, updated=None):
+    """Swap the figures in use for these (the dicts are changed in place, so everything sees the new ones)."""
+    global REF_CPU, REF_GPU
+    if "ref" in parsed:
+        REF_CPU, REF_GPU = parsed["ref"]
+    for target, key in ((TABLE, "table"), (CURVES, "curves"), (LINEAR, "linear"), (AA, "aa"),
+                        (MEASURED_UP_TO, "measured_up_to")):
+        if key in parsed:
+            target.clear()
+            target.update(parsed[key])
+    for target, key in ((MEASURED, "measured"), (NIGHT_OFF, "night_off"), (DAY_OFF, "day_off")):
+        if key in parsed:
+            target.clear()
+            target.update(parsed[key])
+    _BASE.clear()
+    source.update(name=name, updated=updated)
+
+
+def load_data(download=True, timeout=8):
+    """Use the newest figures: downloaded if possible, else the last copy kept, else the built-in ones.
+    Returns where they came from. Safe to call from a background thread at start."""
+    if download:
+        try:
+            import urllib.request
+            req = urllib.request.Request(DATA_URL, headers={"User-Agent": "iRacingBenchmark"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read().decode()
+            data = json.loads(raw)
+            parsed = parse(data)
+            engine.APPDATA.mkdir(parents=True, exist_ok=True)
+            DATA_CACHE.write_text(raw, encoding="utf-8")
+            use(parsed, "downloaded", data.get("updated"))
+            return source["name"]
+        except Exception:
+            pass                # offline, or a bad file: fall back to the copy kept last time
+    try:
+        data = json.loads(DATA_CACHE.read_text(encoding="utf-8"))
+        use(parse(data), "kept copy", data.get("updated"))
+    except Exception:
+        pass
+    return source["name"]
+
+
 def beyond_measured(key, *values):
     """True when any of the values is past what was measured for this slider."""
     top = MEASURED_UP_TO.get(key)
@@ -140,6 +266,7 @@ def _cost(settings, scene=None):
 
 
 _BASE = []
+BUILT_IN = to_data()
 
 
 def _base():
