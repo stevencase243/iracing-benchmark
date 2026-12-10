@@ -113,3 +113,9 @@ def test_checklist_follows_the_display_mode():
 def test_where_measured_names_vr_rate_or_uncapped_screen():
     assert sweep_gui.where_measured({"refresh_hz": 120}) == "VR at 120 Hz."                 # older VR profile
     assert sweep_gui.where_measured({"mode": "1440p", "refresh_hz": None}) == "1440p, frame rate uncapped."
+
+
+def test_sweep_runs_include_a_merged_sweep():
+    from irbench.sweep_gui import sweep_runs
+    runs = [{"sweep": "a"}, {"sweep": "b"}, {"sweep": "c"}, {}]
+    assert sweep_runs({"sweep": "b", "merged_from": ["a"]}, runs) == [{"sweep": "a"}, {"sweep": "b"}]

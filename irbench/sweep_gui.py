@@ -198,6 +198,13 @@ def _fmt_ms(x):
     return "" if x is None else f"{x:+.2f}"
 
 
+def sweep_runs(profile, runs):
+    """The saved runs that make up a sweep's results (a combined result covers both sweeps)."""
+    ids = {profile.get("sweep")} | set(profile.get("merged_from") or [])
+    ids.discard(None)
+    return [r for r in runs if r.get("sweep") in ids]
+
+
 class SweepPage:
     """Built into the app's "Sweep" view frame."""
 
@@ -336,6 +343,75 @@ class SweepPage:
             self.chosen = p.get("sweep")
             self.show_profile(p)
 
+    # ---------- submitting a whole sweep ----------
+    def submit_all_row(self, profile):
+        """A button that sends every run of this sweep to the leaderboard (the ones not sent yet)."""
+        G, ctk = self.G, self.ctk
+        runs = sweep_runs(profile, G.history())
+        if not runs:
+            return
+        todo = [r for r in runs if not r.get("_submitted")]
+        row = ctk.CTkFrame(self.right, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(10, 4))
+        self.sub_btn = ctk.CTkButton(row, height=32, font=G.font(12, "bold"), fg_color=G.CARD2, hover_color=G.LINE,
+                                     text_color=G.TEXT, command=lambda: self.submit_all(profile))
+        self.sub_btn.pack(side="left")
+        self.sub_note = ctk.CTkLabel(row, text="", font=G.font(11), text_color=G.MUTED)
+        self.sub_note.pack(side="left", padx=10)
+        if todo:
+            self.sub_btn.configure(text=f"Submit all {len(todo)} runs to the leaderboard", state="normal")
+            self.sub_note.configure(text="Each lands on its own board, under your name." if len(todo) == len(runs)
+                                    else f"{len(runs) - len(todo)} already submitted.")
+        else:
+            self.sub_btn.configure(text=f"All {len(runs)} runs submitted ✓", state="disabled")
+
+    def submit_all(self, profile):
+        from . import account, upload
+        G = self.G
+        if getattr(self, "_submitting", False):
+            return
+        todo = [r for r in sweep_runs(profile, G.history()) if not r.get("_submitted")]
+        if not todo:
+            return
+        if not (account.discord() or {}).get("token"):
+            messagebox.showinfo("Sign in to submit", "Sign in with Discord first: click your name in the top right.")
+            return
+        if not messagebox.askyesno("Submit all", f"Send all {len(todo)} runs of this measurement to the public "
+                                   "leaderboard? Each includes your Discord name, PC name, hardware, settings and "
+                                   "the names of apps running during the test."):
+            return
+        self._submitting = True
+        state = {"done": 0, "failed": 0, "msg": "", "end": False}
+
+        def work():
+            for r in todo:
+                ok, msg = upload.submit(r)
+                if ok:
+                    G.mark_submitted(r)
+                    state["done"] += 1
+                else:
+                    state["failed"] += 1
+                    state["msg"] = msg
+                    if "Sign in" in msg or "isn't set up" in msg:
+                        break               # the rest would fail the same way
+            state["end"] = True
+        threading.Thread(target=work, daemon=True).start()
+
+        def watch():
+            n = state["done"] + state["failed"]
+            if not state["end"]:
+                self.sub_btn.configure(text=f"Submitting {n + 1} of {len(todo)}...", state="disabled")
+                self.right.after(300, watch)
+                return
+            self._submitting = False
+            self.app.log(f"Sweep submitted: {state['done']} sent, {state['failed']} not sent. {state['msg']}".strip())
+            if state["failed"]:
+                messagebox.showwarning("Submit all", f"{state['done']} of {len(todo)} sent. The rest weren't: "
+                                       f"{state['msg']}\n\nPress Submit all again to retry them.")
+            self._shown_sig = None          # redraw with the new count
+            self.refresh()
+        watch()
+
     def show_profile(self, profile):
         G, ctk = self.G, self.ctk
         for w in self.right.winfo_children():
@@ -375,6 +451,7 @@ class SweepPage:
                                        f"{1000 / w0:.0f} fps. " if w0 else f"Measured on {when}. ") +
                      "Recommend settings on the left now uses these numbers.", font=G.font(12),
                      text_color=G.MUTED, wraplength=640, justify="left").pack(**pad)
+        self.submit_all_row(profile)
         self.cost_table(cost_rows(profile))
         details = ctk.CTkFrame(self.right, fg_color="transparent")
         link = ctk.CTkLabel(self.right, text="Show details ›", font=G.font(11), text_color=G.MUTED, cursor="hand2")
