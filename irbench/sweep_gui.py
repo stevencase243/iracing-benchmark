@@ -44,7 +44,8 @@ def where_measured(profile):
     return f"{mode_label(mode)}, frame rate uncapped."
 SWEEP_KINDS = [("calibration", "Common settings (about 1.5 h)"),
                ("remaining", "Remaining settings (about 1–2 h)"),
-               ("full", "Full sweep: both (about 3 h)")]
+               ("full", "Full sweep: both (about 3 h)"),
+               ("research", "Research leads: hidden settings (about 1.5 h)")]
 NEUTRAL_NOTE = ("Every test ran with dynamic detail (LOD fps target), the frame-rate limit and V-Sync off, so no "
                 "setting's cost was hidden. Recommendations never change those three.")
 
@@ -60,7 +61,7 @@ def level_label(key, level):
     return str(level)
 
 
-HOURS = {"calibration": 1.5, "remaining": 1.5, "full": 3.0}
+HOURS = {"calibration": 1.5, "remaining": 1.5, "full": 3.0, "research": 1.5}
 
 
 def finish_text(hours, now=None):
@@ -71,7 +72,8 @@ def finish_text(hours, now=None):
     return f"About {hours:g} h: done around {clock} if you start now."
 
 
-KIND_NAMES = {"calibration": "Common settings", "remaining": "Remaining settings", "full": "Full sweep"}
+KIND_NAMES = {"calibration": "Common settings", "remaining": "Remaining settings", "full": "Full sweep",
+              "research": "Research leads"}
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -117,6 +119,9 @@ def variant_text(v):
     ch = v.get("changes") or {}
     if len(ch) == 1:
         (key, level), = ch.items()
+        from . import sweep_levels as sl
+        if "/" in key or key not in options.OPTIONS:
+            return f"{sl.research_label(key)}: {level}"
         return f"{options.info(key)[0]}: {level_label(key, level)}"
     return f"{len(ch)} settings at once: " + ", ".join(options.info(k)[0] for k in ch)
 
@@ -194,6 +199,20 @@ def eta_seconds(planner_state, done_durations):
     return int(round(left * each))
 
 
+def research_rows(profile):
+    """Table rows for a research profile: setting, your value, tested value, fps and 1% low change, each run's
+    fps (marked * where the replay was slowed), and the spread between runs."""
+    def signed(x):
+        return "" if x is None else "0" if abs(x) < 0.05 else f"{x:+.1f}"
+    out = []
+    for r in profile.get("research") or []:
+        runs = ", ".join(f"{x['avg_fps']:.1f}" + ("*" if (x.get("replay_speed") or 1) < 0.97 else "")
+                         for x in r["runs"] if x.get("avg_fps") is not None)
+        out.append((r["label"], str(r.get("own") or "not set"), r["level"], signed(r.get("d_fps")),
+                    signed(r.get("d_low1")), runs, "" if r.get("spread_fps") is None else f"{r['spread_fps']:.1f}"))
+    return out
+
+
 def _fmt_ms(x):
     return "" if x is None else f"{x:+.2f}"
 
@@ -249,10 +268,11 @@ class SweepPage:
         self.kind_menu = ctk.CTkOptionMenu(left, values=[label for _k, label in SWEEP_KINDS], fg_color=G.CARD2,
                                            button_color=G.LINE, text_color=G.TEXT, width=300,
                                            dynamic_resizing=False, command=lambda _l: self.show_finish())
-        self.kind_menu.set(SWEEP_KINDS[-1][1])
+        self.kind_menu.set(dict(SWEEP_KINDS)["full"])
         self.kind_menu.pack(pady=(4, 0), **pad)
         ctk.CTkLabel(left, text="Full measures every setting. Common is the 16 that cost the most; Remaining adds "
-                     "the rest later.", font=G.font(11), text_color=G.DIM, wraplength=310,
+                     "the rest later. Research leads tests hidden settings (threads, tyre flex, dynamic detail) "
+                     "twice each, only to show what they do.", font=G.font(11), text_color=G.DIM, wraplength=310,
                      justify="left").pack(**pad)
         ctk.CTkLabel(left, text="Replay", font=G.font(12, "bold"), text_color=G.TEXT).pack(pady=(10, 0), **pad)
         titles = [s["title"] for s in self.app.scenes]
@@ -499,8 +519,39 @@ class SweepPage:
                              ).grid(row=i, column=j, sticky="w", padx=6)
         self.legend()
 
+    def research_section(self):
+        """The newest research-leads sweep: each hidden setting's fps change against your own value, both runs,
+        the spread between them, and whether iRacing slowed the replay."""
+        from . import estimate
+        rp = estimate.saved_profiles(research=True)
+        if not rp:
+            return
+        G, ctk, p = self.G, self.ctk, rp[0]
+        when, _k = _when_and_kind(p.get("sweep", ""))
+        ctk.CTkLabel(self.right, text="RESEARCH LEADS", font=G.font(11, "bold"), text_color=G.DIM).pack(
+            pady=(18, 2), padx=16, anchor="w")
+        base = [x for x in p.get("baseline_fps_runs") or [] if x]
+        text = f"Measured on {when}, {where_measured(p).rstrip('.')}. "
+        if base:
+            text += (f"Your own settings ran at {min(base):.1f}–{max(base):.1f} fps over {len(base)} baseline runs. ")
+        spd = p.get("replay_speed_min")
+        if spd is not None:
+            text += ("The replay always played at full speed." if spd >= 0.97 else
+                     f"In at least one test iRacing slowed the replay to {spd:.0%} speed, which eases that test.")
+        ctk.CTkLabel(self.right, text=text + " These are only shown: Recommend never changes them.", font=G.font(11),
+                     text_color=G.DIM, wraplength=640, justify="left").pack(padx=16, anchor="w")
+        t = tk.Frame(self.right, bg=G.CARD)
+        t.pack(fill="x", padx=16, pady=(6, 0))
+        for j, h in enumerate(("Setting", "Yours", "Tested", "fps", "1% low", "Runs (fps)", "Spread")):
+            tk.Label(t, text=h, font=G.tkfont(10, "bold"), fg=G.DIM, bg=G.CARD).grid(row=0, column=j, sticky="w", padx=6)
+        for i, r in enumerate(research_rows(p), start=1):
+            for j, v in enumerate(r):
+                tk.Label(t, text=v, font=G.tkfont(11, "bold" if j == 3 else "normal"),
+                         fg=G.TEXT if j in (0, 3) else G.MUTED, bg=G.CARD).grid(row=i, column=j, sticky="w", padx=6)
+
     def legend(self):
         """Which settings each kind of sweep tests, with the options each one has."""
+        self.research_section()
         G, ctk = self.G, self.ctk
         ctk.CTkLabel(self.right, text="WHICH SETTINGS EACH MEASUREMENT TESTS", font=G.font(11, "bold"),
                      text_color=G.DIM).pack(pady=(18, 2), padx=16, anchor="w")

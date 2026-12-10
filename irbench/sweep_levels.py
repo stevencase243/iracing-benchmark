@@ -17,6 +17,44 @@ EXCLUDED = {"LimitFrameRate", "DesiredFPSLimit", "VerticalSync", "NvReflexMode",
             "LODMinFPSTarget", "BrightnessAdj", "ContrastAdj", "GammaAdj", "SharpeningAmount", "SharpeningClamp"}
 
 
+# Research leads (9 Dec 2026): settings iRacing hides from its menus, each tested against the person's own value
+# in two rounds so the run-to-run spread shows. Keys: plain = [Graphics Options] (and replay), "Section/key" =
+# that section of the graphics file, "core.ini:Section/key" = iRacing's core.ini. Nothing here is ever
+# recommended or applied: the results are only shown.
+RESEARCH = [
+    ("LODMinFPSTarget", ["45", "60"], "Dynamic detail fps target",
+     "Dynamic detail lowers detail when fps drops below this. It adapts during a run, so watch the spread."),
+    ("TireFlex", ["0", "1"], "Tyre sidewall flex", "Takes effect on restart; every test restarts the sim."),
+    ("User Options/maxParticleThreads", ["6", "8", "12"], "Particle worker threads",
+     "iRacing's file says 0 to 6; 8 and 12 test whether more are used."),
+    ("User Options/particleThreadPriorityAdjust", ["0", "1"], "Particle thread priority", "0 normal, 1 above normal."),
+    ("core.ini:Task/disable_worker_boost", ["0", "1"], "Worker thread priority boost off",
+     "1 = Windows doesn't boost iRacing's low-priority worker threads."),
+    ("core.ini:Task/max_num_default_worker_threads", ["14"], "Worker thread cap",
+     "Not in the file by default (iRacing then caps at 10)."),
+]
+RESEARCH_ROUNDS = 2
+RESEARCH_BASELINE_EVERY = 3
+# research keeps the person's own dynamic-detail target (it's one of the things tested); only the frame limiter
+# and V-Sync are held off so they can't cap a run
+RESEARCH_NEUTRAL = {k: v for k, v in NEUTRAL.items() if k != "LODMinFPSTarget"}
+RESEARCH_DEFAULTS = {"core.ini:Task/max_num_default_worker_threads": "10 (iRacing's default)"}
+
+
+def research_label(key):
+    return next((label for k, _lv, label, _n in RESEARCH if k == key), key)
+
+
+def research_variants(own):
+    """[(key, level)] for one round: each lead's levels other than the person's own value."""
+    out = []
+    for key, levels, _label, _note in RESEARCH:
+        for lvl in levels:
+            if str(own.get(key, "")) != lvl:
+                out.append((key, lvl))
+    return out
+
+
 def _kind(key):
     return options.info(key)[2]
 

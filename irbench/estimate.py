@@ -268,15 +268,19 @@ class MeasuredEstimator:
         return self.fps(settings) - self.fps(s)
 
 
-def saved_profiles():
-    """Every finished sweep's profile, newest first (unreadable ones are skipped)."""
+def saved_profiles(research=False):
+    """Every finished sweep's profile, newest first (unreadable ones are skipped). Research sweeps measure
+    hidden settings that are never recommended, so they're only listed when research=True (and then only
+    they are)."""
     from . import sweep          # sweep imports this module (through sweep_levels)
     if not sweep.SWEEPS.exists():
         return []
     out = []
     for f in sorted(sweep.SWEEPS.glob("*/profile.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
-            out.append(json.loads(f.read_text()))
+            p = json.loads(f.read_text())
+            if (p.get("scenario") == "research") == research:
+                out.append(p)
         except (ValueError, OSError):
             continue
     return out

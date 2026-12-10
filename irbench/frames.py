@@ -36,6 +36,25 @@ def play_window(sim_path, settle=SETTLE_S):
     return (start, end) if end > start else None
 
 
+def replay_speed(sim_path, window=None):
+    """How fast the replay played during the measured part: seconds of session time per second of real
+    time (1.0 = normal speed). iRacing slows a replay when its main thread is too busy (app.ini [Replay]
+    CPUUsageAtWhichToReducePlaybackRate), which would make that pass easier than real driving. None when
+    the log can't tell."""
+    try:
+        with open(sim_path, newline="", encoding="utf-8") as f:
+            rows = [(_f(r, "qpc"), _f(r, "SessionTime")) for r in csv.DictReader(f)]
+    except OSError:
+        return None
+    rows = [(q, t) for q, t in rows if q is not None and t is not None and _inside(q, window)]
+    if len(rows) < 2:
+        return None
+    wall = (rows[-1][0] - rows[0][0]) / qpc_freq()
+    if wall <= 1:
+        return None
+    return round((rows[-1][1] - rows[0][1]) / wall, 3)
+
+
 def _inside(q, window):
     return window is None or (q is not None and window[0] <= q <= window[1])
 
