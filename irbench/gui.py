@@ -493,6 +493,10 @@ class App(ctk.CTk):
         self.chip_sub.configure(fg=TEXT if (open_ or hover) else MUTED)
         self.chip_line.configure(bg=ACCENT if open_ else SIDE)
 
+    def set_progress(self, p):
+        self.bar.set(p)
+        self.prog_pct.configure(text=f"{p:.0%}")
+
     def toggle_account(self, show=None):
         """Open or close the account drop-down under the name in the top right corner."""
         m = self.account_menu
@@ -713,17 +717,25 @@ class App(ctk.CTk):
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.start)
         self.run_btn.pack(side="left", fill="x", expand=True)
         self.overlay_var = tk.BooleanVar(value=True)
-        ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
+        self.overlay_sw = ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
                       font=font(12), text_color=MUTED, progress_color=ACCENT, switch_width=36, switch_height=18,
-                      fg_color=LINE, bg_color=CARD).pack(anchor="w", padx=_px(22), pady=(_px(10), 0))
-        status_box = tk.Frame(right, bg=CARD)          # grows with the message
+                      fg_color=LINE, bg_color=CARD)
+        self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(10), 0))
+        self.status_box = status_box = tk.Frame(right, bg=CARD)          # grows with the message
         status_box.pack(fill="x", padx=_px(22), pady=(_px(8), _px(4)))
         self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(12, "bold"), text_color=TEXT, wraplength=370,
                                    justify="left", anchor="sw", fg_color=CARD)
         self.status.pack(fill="both", expand=True)
-        self.bar = ctk.CTkProgressBar(right, height=6, progress_color=ACCENT, fg_color=CARD2)
+        # how far the run has got: only shown while a benchmark runs
+        self.prog_box = tk.Frame(right, bg=CARD)
+        head = tk.Frame(self.prog_box, bg=CARD)
+        head.pack(fill="x")
+        tk.Label(head, text="RUN PROGRESS", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(side="left")
+        self.prog_pct = tk.Label(head, text="0%", font=tkfont(10, "bold"), fg=MUTED, bg=CARD)
+        self.prog_pct.pack(side="right")
+        self.bar = ctk.CTkProgressBar(self.prog_box, height=6, progress_color=ACCENT, fg_color=CARD2)
         self.bar.set(0)
-        self.bar.pack(fill="x", padx=_px(22), pady=(0, _px(18)))
+        self.bar.pack(fill="x", pady=(_px(4), 0))
         self.mode_changed(start_mode)
         self.draw_scenes()
 
@@ -1788,7 +1800,9 @@ class App(ctk.CTk):
             pass
         self.result = None
         self.submit_btn.configure(state="disabled")
-        self.bar.set(0)
+        self.set_progress(0)
+        self.overlay_sw.pack_forget()       # the run's progress takes its place (it only matters at the start)
+        self.prog_box.pack(fill="x", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
         self.run_btn.configure(state="disabled", text="Running...")
         self.stop_btn.configure(state="normal")
         self.stop_key = StopKey(lambda: self.q.put({"hotkey": "stop"}))
@@ -1864,14 +1878,14 @@ class App(ctk.CTk):
                     self.log(f"[{s.get('time', '')}] {s['msg']}" if s.get("time") else s["msg"])
                     for needle, p, text in self.STAGES:
                         if needle in s["msg"]:
-                            self.bar.set(p)
+                            self.set_progress(p)
                             if text:
                                 self.set_status(text)
                     if s["msg"].startswith(("Problem", "Stopped")):
                         self.set_status(s["msg"])
                 if "result" in s:
                     self.result = s["result"]
-                    self.bar.set(1)
+                    self.set_progress(1)
                     self.set_status("Done. Submit your result if you'd like to share it.")
                     self.show_submit()
                     self.load_estimator()
@@ -1889,6 +1903,8 @@ class App(ctk.CTk):
                     self.run_btn.configure(state="normal")
                     self.show_presets()
                     self.stop_btn.configure(state="disabled")
+                    self.prog_box.pack_forget()
+                    self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
         except queue.Empty:
             pass
         self.after(200, self.poll)
