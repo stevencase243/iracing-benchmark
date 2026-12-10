@@ -78,3 +78,27 @@ def test_download_unpacks_and_checks(monkeypatch, tmp_path, ok):
     else:
         with pytest.raises(OSError):
             update.download(info)
+
+
+def _rel(tag, *bullets):
+    body = "intro\n\n## Recent changes\n\n**" + tag + ": x**\n" + "".join(f"- {b}\n" for b in bullets)
+    return {"tag_name": tag, "body": body, "html_url": "u/" + tag}
+
+
+def test_whats_new_lists_every_skipped_release():
+    rels = [_rel("v0.6.6", "future"), _rel("v0.6.5", "five"), _rel("v0.6.4", "four"), _rel("v0.6.3", "three")]
+    got = update.changes_since("0.6.3", "0.6.5", rels)
+    assert [(v, b) for v, b, _p in got] == [("0.6.5", ["five"]), ("0.6.4", ["four"])]
+    assert [v for v, _b, _p in update.changes_since("?", "0.6.5", rels)] == ["0.6.5"]
+
+
+def test_just_updated_remembers_the_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(update, "SEEN", tmp_path / "last_version.txt")
+    monkeypatch.setattr(update, "WORK", tmp_path / "update")
+    assert update.just_updated("0.6.5") is None            # first start ever: nothing to show
+    assert update.just_updated("0.6.5") is None            # same version again
+    assert update.just_updated("0.6.7") == "0.6.5"         # updated
+    (tmp_path / "last_version.txt").unlink()
+    (tmp_path / "update").mkdir()
+    (tmp_path / "update" / "update.log").write_text("[t] Updated to 0.6.7\n")
+    assert update.just_updated("0.6.7") == "?"             # updated from a copy that didn't remember

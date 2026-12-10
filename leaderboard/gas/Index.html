@@ -158,6 +158,15 @@
   .disp { white-space:nowrap; color:var(--muted); }
   .disp .scr { color:var(--dim); font-size:12px; display:block; }
   tr.est td { color:var(--dim); }
+  .more { display:inline-flex; align-items:center; gap:3px; color:var(--accent); font-weight:600; }
+  .more svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  tr.grp.open .more svg { transform:rotate(180deg); }
+  tr.grp.open td { border-bottom-color:transparent; }
+  tr.sub td { background:var(--panel2); font-size:13px; padding-top:8px; padding-bottom:8px; }
+  tr.sub:hover td { background:var(--hover); }
+  tr.sub .rk { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  tr.sub .drv { padding-left:28px; font-weight:500; }
+  .subn { color:var(--muted); }
   tr.est .drv, tr.est .fps b, tr.est .hw2 .g { color:var(--muted); font-weight:500; }
   tr.est .bar i { background:var(--line2); }
   .estb { font-size:10.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); border:1px dashed var(--line2); border-radius:4px; padding:1px 5px; }
@@ -361,6 +370,16 @@ const whoPc = r => (isAnon(r) ? av(r) + esc(who(r)) : `<span class="dlink" data-
 // One PC: the same signed-in person and PC name, or the same nickname, with the same CPU and GPU.
 const pcKey = r => [r.discord_name ? 'd:' + r.discord_name + '|' + (r.pc_name || '') : 'n:' + r.nickname, r.cpu, r.gpu].join('|');
 // Names open that driver's page; a click on a name inside a clickable row does not also open the row.
+// One row per driver on a board: signed-in people by Discord name (all their PCs), others by nickname;
+// anonymous runs stay one row each. The best score leads; the rest open under it.
+const personKey = r => r.discord_name ? 'd:' + r.discord_name : isAnon(r) ? 'f:' + r.fingerprint : 'n:' + String(r.nickname).trim().toLowerCase();
+function byDriver(rows) {
+  const g = {};
+  rows.forEach(r => (g[personKey(r)] = g[personKey(r)] || []).push(r));
+  return Object.entries(g).map(([key, runs]) => { runs.sort((a, b) => score(b) - score(a)); return {key, best: runs[0], runs}; })
+    .sort((a, b) => score(b.best) - score(a.best));
+}
+const openDrivers = new Set();
 function bindNames(root) {
   root.querySelectorAll('.dlink').forEach(el => el.onclick = e => { e.stopPropagation(); driver(el.dataset.who); });
 }
@@ -430,13 +449,13 @@ function spreadChart(vals) {
     <p class="fine">Dashed line: median score ${pts(Math.round(md))}</p></div>`;
 }
 
-function summary(rows) {
+function summary(rows, nRuns) {
   const b = rows[0], avg = rows.map(r => +r.avg).filter(x => x > 0), lows = rows.map(r => r.low1).filter(x => x > 0);
   $('summary').innerHTML = `<h3>${esc(boardTitle(screen))}</h3><div class="sub2"><span class="dot" style="--c:${PRESET_COLOR[preset]}"></span> ${esc(preset)} · ${esc(sceneOf(replay).short)}</div>
     ${b ? `<div class="lead"><div class="cap">Leader</div><div class="fps">${pts(score(b))}</div><div class="cap" style="margin-top:4px">score · ${fmt(b.avg)} avg fps</div>
       <div class="who">${whoPc(b)}</div><div class="hw">${esc(short(b.cpu))} · ${esc(short(b.gpu))}</div></div>`
       : '<div class="lead"><div class="cap">Leader</div><div class="fps" style="color:var(--dim)">–</div><div class="hw" style="margin-top:8px">Nobody has run this yet</div></div>'}
-    <div class="trio"><div><b>${rows.length}</b>${rows.length === 1 ? 'Result' : 'Results'}</div><div><b>${pts(Math.round(median(rows.map(score).filter(x => x > 0))))}</b>Median score</div><div><b>${fmt(median(avg))}</b>Median fps</div></div>
+    <div class="trio"><div title="${plural(nRuns || rows.length, 'result')} in all; each driver counts once, with their best"><b>${rows.length}</b>${rows.length === 1 ? 'Driver' : 'Drivers'}</div><div><b>${pts(Math.round(median(rows.map(score).filter(x => x > 0))))}</b>Median score</div><div><b>${fmt(median(avg))}</b>Median fps</div></div>
     ${spreadChart(rows.map(score).filter(x => x > 0))}`;
 }
 
@@ -444,18 +463,20 @@ function draw() {
   const q = $('q').value.toLowerCase();
   const base = all.filter(r => r.replay === replay && r.preset === preset && r.screen === screen);
   const match = r => (!q || [r.cpu, r.gpu, r.nickname, r.discord_name, r.pc_name].join(' ').toLowerCase().includes(q));
-  const rows = base.filter(match);
+  const groups = byDriver(base.filter(match));
+  const rows = groups.map(x => x.best), nRuns = groups.reduce((a, x) => a + x.runs.length, 0);
   const ests = estimatedRows(base).filter(match);
-  summary(base);
+  summary(byDriver(base).map(x => x.best), base.length);
   bindNames($('summary'));
   $('btitle').textContent = 'Results';
-  $('bsub').textContent = `${boardTitle(screen)} · ${preset} · ${sceneOf(replay).short} · ${plural(rows.length, 'result')}`;
+  $('bsub').textContent = `${boardTitle(screen)} · ${preset} · ${sceneOf(replay).short} · ${plural(rows.length, 'driver')}${nRuns > rows.length ? ' · ' + plural(nRuns, 'result') : ''}`;
   if (!rows.length && !ests.length) {
     $('out').innerHTML = `<div class="empty"><b>No results yet</b>${base.length ? 'Nothing matches the search.' : 'Run the benchmark app and submit a result to be the first on this board.'}</div>`;
     return;
   }
   const list = rows.concat(ests).sort((a, b) => score(b) - score(a));
   const top = score(list[0]);
+  line.top = top;
   let pos = 0;
   const disp = (w, h, n, own) => `<td class="hide-m disp">${esc(w)}×${esc(h)}<span class="scr">${+n > 1 ? +n + ' screens' : '1 screen'}${own && DIMS[screen] ? ' · own view angle' : ''}</span></td>`;
   const hw = r => `<td><div class="hw2">${esc(short(r.cpu))}<br><span class="g">${esc(short(r.gpu))}</span></div></td>`;
@@ -468,15 +489,28 @@ function draw() {
       <td class="n fps"><b>${r.est.mark}${pts(score(r))}</b>${bar(score(r))}</td><td class="n">${r.est.mark}${fmt(r.avg)}</td><td class="n">–</td>
       <td class="n hide-m">–</td><td class="n hide-m">–</td><td class="hide-m"><span class="lim ${r.est.lim}">${r.est.lim.toUpperCase()}</span></td>
       ${hw(r)}${disp(dm[0], dm[1], dm[2])}</tr>`; }
-      const i = pos++, l = limit(r), m = String(r.resolution || '').match(/(\d+)\D+(\d+)/) || [, '?', '?']; return `<tr class="row" data-fp="${esc(r.fingerprint)}">
-      <td class="rk${i < 3 ? ' p' + (i + 1) : ''}">${i + 1}</td>
-      <td class="drv">${whoPc(r)}<span class="date">${esc(r.received || '')}${oldNote(r)}</span></td>
+      const i = pos++, g = groups.find(x => x.best === r), more = g && g.runs.length > 1, open = more && openDrivers.has(g.key);
+      return line(r, `<td class="rk${i < 3 ? ' p' + (i + 1) : ''}">${i + 1}</td>`, more ? `row grp${open ? ' open' : ''}" data-g="${esc(g.key)}` : 'row',
+        more ? ` · <span class="more">${open ? 'hide' : '+' + (g.runs.length - 1) + ' more'}<svg viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3"/></svg></span>` : '') +
+        (open ? g.runs.map((x, k) => line(x, `<td class="rk sub">${k === 0 ? 'best' : ''}</td>`, 'row sub', '')).join('') : ''); }).join('') + '</tbody></table></div>';
+  $('out').querySelectorAll('tr[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
+  $('out').querySelectorAll('tr[data-g]').forEach(el => el.onclick = () => { const k = el.dataset.g; openDrivers.has(k) ? openDrivers.delete(k) : openDrivers.add(k); draw(); });
+  bindNames($('out')); bindNames($('summary'));
+}
+
+// One measured run as a table row (a board's best per driver, or one of their other runs under it).
+function line(r, rank, cls, extra) {
+  const l = limit(r), m = String(r.resolution || '').match(/(\d+)\D+(\d+)/) || [, '?', '?'], top = line.top;
+  const bar = v => `<div class="bar"><i style="width:${Math.max(2, v / top * 100)}%"></i></div>`;
+  const disp = (w, h, n, own) => `<td class="hide-m disp">${esc(w)}×${esc(h)}<span class="scr">${+n > 1 ? +n + ' screens' : '1 screen'}${own && DIMS[screen] ? ' · own view angle' : ''}</span></td>`;
+  const sub = cls.includes('sub');
+  return `<tr class="${cls}"${cls.includes('grp') ? '' : ` data-fp="${esc(r.fingerprint)}"`}>
+      ${rank}
+      <td class="drv">${sub ? `<span class="subn">${esc(r.pc_name || short(r.gpu))}</span>` : whoPc(r)}<span class="date">${esc(r.received || '')}${oldNote(r)}${extra}</span></td>
       <td class="n fps"><b>${pts(score(r))}</b>${bar(score(r))}</td><td class="n">${fmt(r.avg)}</td><td class="n">${fmt(r.low1)}</td>
       <td class="n hide-m" title="${fmt(r.cpu_ms)} ms per frame">${pts(part(r.cpu_ms))}</td><td class="n hide-m" title="${fmt(r.gpu_ms)} ms per frame">${pts(part(r.gpu_ms))}</td>
       <td class="hide-m">${l ? `<span class="lim ${l}">${l.toUpperCase()}</span>` : ''}</td>
-      ${hw(r)}${r.vr ? `<td class="hide-m disp">VR headset<span class="scr">${esc([r.vr.runtime, r.vr.scale ? r.vr.scale + '% scale' : ''].filter(Boolean).join(' · ') || 'headset')}</span></td>` : disp(m[1], m[2], r.monitors, r.own)}</tr>`; }).join('') + '</tbody></table></div>';
-  $('out').querySelectorAll('[data-fp]').forEach(el => el.onclick = () => details(el.dataset.fp));
-  bindNames($('out')); bindNames($('summary'));
+      <td><div class="hw2">${esc(short(r.cpu))}<br><span class="g">${esc(short(r.gpu))}</span></div></td>${r.vr ? `<td class="hide-m disp">VR headset<span class="scr">${esc([r.vr.runtime, r.vr.scale ? r.vr.scale + '% scale' : ''].filter(Boolean).join(' · ') || 'headset')}</span></td>` : disp(m[1], m[2], r.monitors, r.own)}</tr>`;
 }
 
 function kv(o, cls='') {

@@ -283,6 +283,7 @@ class App(ctk.CTk):
         self.after(2000, self.watch_own)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
         threading.Thread(target=self.check_update, daemon=True).start()
+        threading.Thread(target=self.check_whats_new, daemon=True).start()
 
     # ---------- updates ----------
     def check_update(self):
@@ -295,6 +296,17 @@ class App(ctk.CTk):
             return
         if info:
             self.q.put({"update": info})
+
+    def check_whats_new(self):
+        """After an update, fetch what changed since the version the user had, for the What's new window."""
+        prev = update.just_updated(engine.__version__)
+        if not prev:
+            return
+        try:
+            items = update.fetch_changes(prev, engine.__version__)
+        except Exception:
+            items = []
+        self.q.put({"whats_new": items or [(engine.__version__, [], None)], "prev": prev})
 
     def show_update(self, info):
         self.update_info = info
@@ -1830,6 +1842,9 @@ class App(ctk.CTk):
                 if "update" in s:
                     self.show_update(s["update"])
                     continue
+                if "whats_new" in s:
+                    WhatsNewWindow(self, s["whats_new"], s["prev"])
+                    continue
                 if "update_progress" in s:
                     self.update_btn.configure(text=f"Downloading... {s['update_progress']:.0%}")
                     continue
@@ -2454,6 +2469,42 @@ def _shown(key, v):
     if kind[0] == "switch" and v in ("0", "1"):
         return "On" if v == "1" else "Off"
     return v
+
+
+class WhatsNewWindow(ctk.CTkToplevel):
+    """Shown once after the app updates itself: every change since the version the user had before."""
+
+    def __init__(self, app, items, prev):
+        super().__init__(app, fg_color=BG)
+        self.title("What's new")
+        self.geometry("620x560")
+        self.transient(app)
+        self.after(100, self.lift)
+        self.after(150, self.focus_force)
+        cur = engine.__version__
+        ctk.CTkLabel(self, text=f"Updated to {cur}", font=font(22, "bold"), text_color=TEXT).pack(
+            anchor="w", padx=24, pady=(22, 0))
+        since = f"Everything new since {prev}." if prev != "?" else "What's new in this version."
+        ctk.CTkLabel(self, text=since + " Your results, settings and sign-in are as they were.", font=font(12),
+                     text_color=MUTED).pack(anchor="w", padx=24, pady=(2, 12))
+        box = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14, scrollbar_button_color=LINE,
+                                     scrollbar_button_hover_color=DIM)
+        box.pack(fill="both", expand=True, padx=24)
+        for ver, bullets, _page in items:
+            ctk.CTkLabel(box, text=f"Version {ver}", font=font(14, "bold"), text_color=ACCENT).pack(
+                anchor="w", padx=14, pady=(14, 4))
+            if not bullets:
+                bullets = ["The full list is on the release page."]
+            for b in bullets:
+                ctk.CTkLabel(box, text="•  " + b, font=font(12), text_color=TEXT, wraplength=490,
+                             justify="left").pack(anchor="w", padx=14, pady=(0, 6))
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=24, pady=16)
+        page = next((p for _v, _b, p in items if p), None) or "https://github.com/stevencase243/iracing-benchmark/releases"
+        ctk.CTkButton(row, text="Release notes ↗", width=150, height=36, font=font(13), fg_color=CARD2,
+                      hover_color=LINE, text_color=TEXT, command=lambda: webbrowser.open(page)).pack(side="left")
+        ctk.CTkButton(row, text="Got it", width=120, height=36, font=font(13, "bold"), fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, command=self.destroy).pack(side="right")
 
 
 class RecoWindow(ctk.CTkToplevel):
