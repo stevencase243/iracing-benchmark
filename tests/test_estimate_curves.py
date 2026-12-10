@@ -25,6 +25,7 @@ def test_fewer_mirrors_and_cars_estimate_more_fps():
 
 def test_cars_past_measured_range_flagged():
     from irbench import estimate
-    assert estimate.beyond_measured("MaxCarsToDraw", "40", "56")
-    assert not estimate.beyond_measured("MaxCarsToDraw", "20", "40")
+    assert estimate.beyond_measured("MaxCarsToDraw", "40", "65")
+    assert not estimate.beyond_measured("MaxCarsToDraw", "40", "64")
+    assert 0.1 < estimate.curve("MaxCarsToDraw", 64)[0] - estimate.curve("MaxCarsToDraw", 40)[0] < 0.3
     assert not estimate.beyond_measured("MaxCockpitMirrors", "4")

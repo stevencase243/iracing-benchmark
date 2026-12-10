@@ -54,7 +54,7 @@ TABLE = {
 CURVES = {
     "MaxCockpitMirrors": [(0, 0, 0), (1, 3.26, 0.88), (2, 5.39, 1.98), (3, 6.69, 2.93), (4, 8.7, 4.05)],
     "MaxCarsToDraw": [(0, 0, 0), (10, 2.7, 0.26), (15, 4.7, 0.42), (20, 5.44, 0.52), (30, 6.65, 0.78),
-                      (40, 6.81, 0.83), (64, 6.81, 0.83)],
+                      (40, 6.81, 0.83), (50, 6.81, 0.83), (64, 6.97, 0.83)],
     "MaxCarsToDrawInMirrors": [(0, 0, 0), (2, 0.1, 0.02), (4, 0.4, 0.1), (6, 1.0, 0.2), (8, 1.6, 0.32),
                                (64, 5.09, 0.88)],
 }
@@ -75,7 +75,7 @@ DAY_OFF = {"DNSMEnable", "HeadlightsInMirrors"}
 
 # A CURVES slider is measured only up to here; past it the cost is a guess, so the app says "not measured"
 # instead of showing the flat end of the curve as "no change".
-MEASURED_UP_TO = {"MaxCarsToDraw": 40}
+MEASURED_UP_TO = {"MaxCarsToDraw": 64}     # 40, 50 and 64 measured 9 Dec 2026: past 40 is nearly free
 
 
 def beyond_measured(key, *values):
