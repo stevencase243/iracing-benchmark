@@ -83,7 +83,7 @@ def _run(job_id, module, args):
     job = {"id": job_id, "module": module, "args": list(args), "started": datetime.now().isoformat(timespec="seconds"),
            "log": str(JOBS / f"{job_id}.log"), "runner_pid": os.getpid()}
     _write(job)
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "IRBENCH_JOB": job_id}
     with open(job["log"], "a", encoding="utf-8") as log:
         p = subprocess.Popen([sys.executable, "-u", "-m", module, *job["args"]], cwd=str(SOURCE), env=env,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
