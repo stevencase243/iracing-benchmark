@@ -75,3 +75,16 @@ def test_summarise_leaves_out_frames_outside_window(tmp_path):
             w.writerow(["iRacingSim64DX11.exe", i, ft, 4.0, 4.0])
     assert frames.summarise(str(p))["avg_fps"] > 55
     assert frames.summarise(str(p), window=(100, 399))["avg_fps"] == pytest.approx(50.0)
+
+
+def test_replay_speed(tmp_path):
+    from irbench import frames
+    p = tmp_path / "pass1_sim.csv"
+    f = frames.qpc_freq()
+    rows = ["qpc,ReplayFrameNum,SessionTime"] + [f"{int(i * f / 10)},{i},{10 + i / 10 * s}"
+                                                  for i, s in [(i, 1.0) for i in range(100)]]
+    p.write_text("\n".join(rows))
+    assert frames.replay_speed(p) == pytest.approx(1.0)
+    rows = ["qpc,ReplayFrameNum,SessionTime"] + [f"{int(i * f / 10)},{i},{10 + i / 10 * 0.8}" for i in range(100)]
+    p.write_text("\n".join(rows))
+    assert frames.replay_speed(p) == pytest.approx(0.8)

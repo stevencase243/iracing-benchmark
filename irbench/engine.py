@@ -30,6 +30,35 @@ PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
 APPDATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "irbench"
 BACKUPS, RESULTS = APPDATA / "backups", APPDATA / "results"
 MARKER = APPDATA / "restore_pending.json"
+SLOW_REPLAY = 0.97      # a pass whose replay played slower than this was eased by iRacing
+# A setting key "core.ini:Task/disable_worker_boost" is written to core.ini (backed up and put back like the
+# graphics file); "User Options/maxParticleThreads" to that section of the graphics file. Plain keys go to the
+# graphics file's driving and replay sections.
+CORE = "core.ini:"
+
+
+def split_settings(settings):
+    """(graphics {key: v}, {(section, key): v} for the graphics file, {(section, key): v} for core.ini)."""
+    plain, qualified, core = {}, {}, {}
+    for k, v in settings.items():
+        if k.startswith(CORE):
+            sec, _, key = k[len(CORE):].partition("/")
+            core[(sec, key)] = v
+        elif "/" in k:
+            sec, _, key = k.partition("/")
+            qualified[(sec, key)] = v
+        else:
+            plain[k] = v
+    return plain, qualified, core
+
+
+def backup_pairs(m):
+    """[(backup, live)] of every file a run (marker or remembered run) changed."""
+    pairs = [(m["backup"], m["ini"])]
+    for b, live in (("app_backup", "app_ini"), ("core_backup", "core_ini")):
+        if m.get(b) and m.get(live):
+            pairs.append((m[b], m[live]))
+    return pairs
 NO_WINDOW = 0x08000000
 
 
@@ -287,9 +316,15 @@ LAST_RUN = APPDATA / "last_run_settings.json"
 SIG_SECTIONS = ("Display", "MonitorSetup", "Graphics Options")
 
 
-def _values(ini_path, app_path):
+def _values(ini_path, app_path, core_path=None):
     """{'section/key': value} for the parts of the user's files a run changes."""
     out = {}
+    try:
+        if core_path and Path(core_path).exists():
+            for k, (v, _c) in Ini(core_path).section("Task").items():
+                out[f"core/Task/{k}"] = v
+    except OSError:
+        pass
     try:
         ini = Ini(ini_path)
         for sec in SIG_SECTIONS:
@@ -307,14 +342,15 @@ def _values(ini_path, app_path):
     return out
 
 
-def remember_run(ini_path, backup, app_path, app_backup, user_values):
+def remember_run(ini_path, backup, app_path, app_backup, user_values, core_path=None, core_backup=None):
     """Note what a run changed (the test's values where they differ from the user's), so a later start can
     tell if the user's files were left on the test's settings."""
-    test = _values(ini_path, app_path)
+    test = _values(ini_path, app_path, core_path)
     diff = {k: (user_values.get(k), v) for k, v in test.items() if user_values.get(k) != v}
     LAST_RUN.write_text(json.dumps({"ini": str(ini_path), "backup": str(backup), "app_ini": str(app_path or ""),
-                                    "app_backup": str(app_backup or ""), "time": datetime.now().isoformat(timespec="seconds"),
-                                    "changed": diff}, indent=1))
+                                    "app_backup": str(app_backup or ""), "core_ini": str(core_path or ""),
+                                    "core_backup": str(core_backup or ""),
+                                    "time": datetime.now().isoformat(timespec="seconds"), "changed": diff}, indent=1))
 
 
 def unrestored():
@@ -327,10 +363,10 @@ def unrestored():
     changed = m.get("changed") or {}
     if not changed or not Path(m.get("backup", "")).exists():
         return None
-    now = _values(m["ini"], m.get("app_ini") or None)
+    now = _values(m["ini"], m.get("app_ini") or None, m.get("core_ini") or None)
     still = {k: tv for k, tv in changed.items() if now.get(k) == tv[1]}
     # the screen layout and view angle are what matter most; any of them on the test's value counts
-    key_hit = [k for k in still if k.startswith(("Display/", "MonitorSetup/", "View/"))]
+    key_hit = [k for k in still if k.startswith(("Display/", "MonitorSetup/", "View/", "core/"))]
     if key_hit or len(still) >= max(3, len(changed) // 2):
         return {**m, "still": still}
     return None
@@ -341,9 +377,7 @@ def restore_unrestored(m):
     if sim_running():
         raise BenchError("Close iRacing's sim first, then try again.")
     ts = f"{datetime.now():%Y-%m-%d_%H%M%S}"
-    pairs = [(m["backup"], m["ini"])]
-    if m.get("app_backup") and Path(m["app_backup"]).exists() and m.get("app_ini"):
-        pairs.append((m["app_backup"], m["app_ini"]))
+    pairs = [(b, live) for b, live in backup_pairs(m) if Path(b).exists()]
     for _b, live in pairs:
         if Path(live).exists():
             shutil.copy2(live, BACKUPS / f"before_crash_restore_{Path(live).stem}_{ts}.ini")
@@ -355,7 +389,7 @@ def keep_originals(ini_path):
     """The first time the benchmark runs on a PC, keep a copy of the user's own iRacing files that is never
     overwritten, so the settings they had before ever using the benchmark can always be found."""
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    for f in (Path(ini_path), Path(ini_path).parent / "app.ini"):
+    for f in (Path(ini_path), Path(ini_path).parent / "app.ini", Path(ini_path).parent / "core.ini"):
         dst = BACKUPS / f"ORIGINAL_{f.name}"
         if f.exists() and not dst.exists():
             shutil.copy2(f, dst)
@@ -406,9 +440,8 @@ def restore_pending():
         return "Another benchmark window is running a test right now. Let it finish before starting one here."
     if sim_running():
         return "A previous benchmark didn't finish. Close iRacing's sim and restart this program to restore your settings."
-    pairs = [(m["backup"], m["ini"])] + ([(m["app_backup"], m["app_ini"])] if m.get("app_backup") else [])
     with own_files():
-        put_back(pairs)
+        put_back(backup_pairs(m))
         MARKER.unlink()
     return f"Restored your iRacing settings from {m['backup']}"
 
@@ -489,13 +522,29 @@ class Run:
             self.app_backup = BACKUPS / f"app_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
             shutil.copy2(self.app_ini, self.app_backup)
             marker.update(app_ini=str(self.app_ini), app_backup=str(self.app_backup))
+        plain, qualified, core = split_settings(self.settings)
+        self.core_ini, self.core_backup = self.ini_path.parent / "core.ini", None
+        if core:                       # only tests that change iRacing's core.ini (worker threads) touch it
+            if not self.core_ini.exists():
+                raise BenchError(f"Couldn't find iRacing's core.ini at {self.core_ini}.")
+            self.core_backup = BACKUPS / f"core_{datetime.now():%Y-%m-%d_%H%M%S}.ini"
+            shutil.copy2(self.core_ini, self.core_backup)
+            marker.update(core_ini=str(self.core_ini), core_backup=str(self.core_backup))
         MARKER.write_text(json.dumps(marker))
-        user_values = _values(self.ini_path, self.app_ini if self.app_backup else None)
+        core_path = self.core_ini if self.core_backup else None
+        user_values = _values(self.ini_path, self.app_ini if self.app_backup else None, core_path)
         ini = Ini(self.ini_path)
         self.user_display = ini.display()
         self.user_hw = {k: ini.section("Graphics Options").get(k, ("", ""))[0]
                         for k in ("VidMemToUseMB", "SysMemToUseMB", "NumMultiGPUs", "VRMode")}
-        missing = ini.apply(self.settings)
+        missing = ini.apply(plain)
+        for (sec, key), v in qualified.items():
+            ini.put(sec, key, v)
+        if core:
+            cini = Ini(self.core_ini)
+            for (sec, key), v in core.items():
+                cini.put(sec, key, v)
+            cini.save()
         self.test_display = self.user_display
         if self.vr:
             xr = ini.section("OpenXR")
@@ -512,7 +561,7 @@ class Run:
                 app.save()
         ini.save()
         remember_run(self.ini_path, self.backup, self.app_ini if self.app_backup else None, self.app_backup,
-                     user_values)
+                     user_values, core_path, self.core_backup)
         self.applied_ini = self.work / f"{self.ini_path.stem}_benchmark.ini"
         shutil.copy2(self.ini_path, self.applied_ini)
         self.unknown_keys = missing
@@ -523,6 +572,8 @@ class Run:
                 self.say("Closing the iRacing sim to put your settings back...")
                 close_sim()
             pairs = [(self.backup, self.ini_path)] + ([(self.app_backup, self.app_ini)] if self.app_backup else [])
+            if getattr(self, "core_backup", None):
+                pairs.append((self.core_backup, self.core_ini))
             with own_files():
                 put_back(pairs)
                 MARKER.unlink()
@@ -722,6 +773,12 @@ class Run:
                 res = {**res, **ir_res}
                 self.say(f"PresentMon missed frames, so this pass is scored from iRacing's own frame rate "
                          f"({res['avg_fps']:.1f} fps).")
+        speed = frames.replay_speed(f"{stem}_sim.csv", window)
+        if speed is not None:
+            res["replay_speed"] = speed
+            if speed < SLOW_REPLAY:
+                self.say(f"The replay played at {speed:.0%} speed in this pass: iRacing slows replays when its main "
+                         "thread is too busy, which makes the pass easier than real driving.")
         res.update(pc=sysmon.summarise(stem), iracing_counters=sim,
                    background=sysinfo.background(before, after, self.seconds + frames.SETTLE_S + 2, os.cpu_count() or 1))
         return res

@@ -108,6 +108,8 @@ It never sends your Windows user name, file paths or serial numbers.
 
 **Updating the estimate figures:** the costs the app uses to estimate fps live in `data/estimates.json`. Edit it (one line per setting) and push it to `main`: every copy of the app downloads it at its next start, no release needed. A malformed file, or one with a newer `format` than an app understands, is ignored and that app keeps its last good figures. Run `python -m pytest tests/test_estimate_data.py` before pushing.
 
+**Long runs from the command line:** `python -m irbench.jobs start <the usual irbench arguments>` runs a benchmark or sweep as its own process, so it finishes, puts your settings back and saves its results even if the window or remote session that started it goes away. `python -m irbench.jobs list` and `show <id>` say how it went. `scripts/keep_simrig_online.ps1` (run as administrator, `-Undo` to reverse) stops Windows turning off the network adapter or sleeping during unattended runs.
+
 **Building:** `bash build.sh` (PyInstaller, one folder with the exe and `_internal`). Each release has two zips: `iRacingBenchmark.zip` with the replays and `iRacingBenchmark-app-only.zip` without.
 
 **Adding a scene (leaderboard owner):** launch the replay in iRacing, pick the camera car and pause at the start, then run `python -m irbench.addscene --map <track map picture>`. It gives you the row to paste into the **Scenes** tab of the leaderboard Sheet.

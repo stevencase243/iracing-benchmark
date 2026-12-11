@@ -16,6 +16,7 @@ from datetime import datetime
 
 from . import engine, frames, launcher as launcher_mod, presets, procmon
 from .inifile import DRIVE, Ini
+from . import sweep_levels as sl
 from .sweep_levels import NEUTRAL
 from .sweep_plan import Planner
 
@@ -85,6 +86,27 @@ def graphics_sha256(ini_path):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def research_own(ini_path):
+    """The person's own value of each research lead ('' where the file doesn't have it)."""
+    ini_path = engine.Path(ini_path)
+    out = {}
+    for key, *_rest in sl.RESEARCH:
+        plain, qualified, core = engine.split_settings({key: ""})
+        try:
+            if plain:
+                out[key] = Ini(ini_path).section(DRIVE).get(key, ("", ""))[0]
+            elif qualified:
+                (sec, k), = qualified
+                out[key] = Ini(ini_path).section(sec).get(k, ("", ""))[0]
+            else:
+                (sec, k), = core
+                core_ini = ini_path.parent / "core.ini"
+                out[key] = Ini(core_ini).section(sec).get(k, ("", ""))[0] if core_ini.exists() else ""
+        except OSError:
+            out[key] = ""
+    return out
+
+
 def measurement(result):
     """What the planner needs from one engine.Run result."""
     s, passes = result.get("score") or {}, result.get("passes") or []
@@ -100,6 +122,8 @@ def measurement(result):
     return {"cpu_ms": cpu, "gpu_ms": gpu, "work_ms": round(work, 3),
             "work_p99_ms": round(statistics.median(p99), 3) if p99 else round(work, 3),
             "avg_fps": fps, "low1_fps": s.get("low1_fps"), "vram_mb": max(vram) if vram else None,
+            "replay_speed": min((p["replay_speed"] for p in passes if p.get("replay_speed") is not None),
+                                default=None),
             "work_source": (passes[0].get("work_source") if passes else None) or "fps"}
 
 
@@ -116,6 +140,7 @@ class Sweep:
             self.baseline, self.baseline_sha256 = _state["baseline"], _state["baseline_sha256"]
             self.mode = _state.get("mode", "vr")        # sweeps saved before there was a choice were VR
             self.planner = Planner.from_state(_state["planner"])
+            self.neutral = sl.RESEARCH_NEUTRAL if self.scenario == "research" else NEUTRAL
             self.consecutive_failures = 0           # Resume means the person has fixed what was failing
             return
         self.mode = check_mode(mode)
@@ -131,9 +156,11 @@ class Sweep:
                              "own screens.")
         self.scenario, self.scene, self.goal = scenario, dict(scene), goal
         self.id = f"{datetime.now():%Y-%m-%d_%H%M%S}_{scenario}"
-        self.baseline = {k: v for k, v in presets.mine(ini)["settings"].items() if k not in NEUTRAL}
+        self.neutral = sl.RESEARCH_NEUTRAL if scenario == "research" else NEUTRAL
+        self.baseline = {k: v for k, v in presets.mine(ini)["settings"].items() if k not in self.neutral}
         self.baseline_sha256 = graphics_sha256(ini)
-        self.planner = Planner(scenario, self.baseline, self.scene)
+        own = research_own(ini) if scenario == "research" else None
+        self.planner = Planner(scenario, self.baseline, self.scene, research_own=own)
         self.consecutive_failures = 0
 
     @property
@@ -215,7 +242,7 @@ class Sweep:
                 # changed in iRacing (or by the app) between tests: the rest would be measured from other settings
                 raise SweepError(changed_msg(self.mode))
             self.say(f"Test {self.planner.order + 1}: {v['label']}", variant=v)
-            settings = {**self.baseline, **NEUTRAL, **v["changes"]}
+            settings = {**self.baseline, **self.neutral, **v["changes"]}
             run = self.run_factory(settings, passes=1, seconds=40, warmup=15, test_mode=self.mode, scene=self.scene,
                                    status=self.status, launcher=self.launcher, sampler=self.sampler,
                                    tags={"sweep": self.id, "variant": v},
@@ -286,7 +313,7 @@ class Sweep:
             "version": 1, "sweep": self.id, "scenario": self.scenario, "scene": self.scene.get("id"),
             "mode": self.mode,
             "refresh_hz": REFRESH_HZ if self.mode == "vr" else None,     # a monitor test runs uncapped
-            "goal": self.goal, "neutral": NEUTRAL,
+            "goal": self.goal, "neutral": self.neutral,
             "baseline": {"settings": self.baseline,
                          **{k: mean(k) for k in ("cpu_ms", "gpu_ms", "work_ms", "work_p99_ms", "avg_fps", "low1_fps")}},
             "costs": pl.costs(),
@@ -295,7 +322,14 @@ class Sweep:
             "work_source": sources.most_common(1)[0][0] if sources else None,
             "apps": procmon.summarise(sorted((self.dir / "apps").glob("*_apps.csv"))),
         }
-        if self.scenario != "full":
+        if self.scenario == "research":
+            profile["costs"] = {}               # never used for recommendations: shown on its own
+            profile["research"] = pl.research_summary()
+            profile["research_own"] = pl.research_own
+            profile["baseline_fps_runs"] = [pl.results[i]["m"].get("avg_fps") for i in pl.baselines]
+            speeds = [r["m"].get("replay_speed") for r in pl.results.values() if r["m"].get("replay_speed")]
+            profile["replay_speed_min"] = min(speeds) if speeds else None
+        elif self.scenario != "full":
             self._add_earlier(profile)
         out = self.dir / "profile.json"
         out.write_text(json.dumps(profile, indent=1))

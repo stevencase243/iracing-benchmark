@@ -36,7 +36,7 @@ def test_eta_uses_mean_variant_time():
 
 def test_scenario_choices_map_to_planner_kinds():
     from irbench.sweep_plan import SCENARIOS
-    assert [k for k, _label in sweep_gui.SWEEP_KINDS] == ["calibration", "remaining", "full"]
+    assert [k for k, _label in sweep_gui.SWEEP_KINDS] == ["calibration", "remaining", "full", "research"]
     assert {k for k, _label in sweep_gui.SWEEP_KINDS} == set(SCENARIOS)
 
 

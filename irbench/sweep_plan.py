@@ -48,11 +48,11 @@ def _chunks(keys):
 
 
 # calibration: the common, costly settings; remaining: every other setting; full: both
-SCENARIOS = ("calibration", "remaining", "full")
+SCENARIOS = ("calibration", "remaining", "full", "research")
 
 
 class Planner:
-    def __init__(self, scenario, baseline, scene):
+    def __init__(self, scenario, baseline, scene, research_own=None):
         self.scenario = scenario
         self.baseline = {k: str(v) for k, v in baseline.items()}
         self.scene = dict(scene or {})
@@ -68,11 +68,20 @@ class Planner:
         self.final_done = False
         self.noise_ms = MIN_NOISE_MS
         self._front = []
+        self.every = BASELINE_EVERY
+        self.research_own = dict(research_own or {})
 
         if scenario not in SCENARIOS:
             raise ValueError(f"Unknown sweep kind {scenario!r}: use one of {', '.join(SCENARIOS)}.")
         self._add(self._baseline())
         self._add(self._baseline())
+        if scenario == "research":
+            self.every = sl.RESEARCH_BASELINE_EVERY
+            for rnd in range(1, sl.RESEARCH_ROUNDS + 1):
+                for key, lvl in sl.research_variants(self.research_own):
+                    self._add(self._new("single", {key: lvl}, f"{sl.research_label(key)} = {lvl}",
+                                        role="research", key=key, level=lvl, round=rnd))
+            return
         cal = [k for k in sl.CALIBRATION if sl.applicable(k, self.scene, self.baseline) and sl.levels(k)]
         if scenario == "remaining":
             cal = []
@@ -131,7 +140,7 @@ class Planner:
 
     # ---------- running ----------
     def next_variant(self):
-        if self.since_baseline >= BASELINE_EVERY and not (self.queue and self.queue[0]["kind"] == "baseline"):
+        if self.since_baseline >= getattr(self, "every", BASELINE_EVERY) and not (self.queue and self.queue[0]["kind"] == "baseline"):
             self.queue.insert(0, self._baseline())
         if not self.queue:
             if self.final_done:
@@ -160,6 +169,8 @@ class Planner:
                 self._update_noise()
                 if self.final_done and not self.queue and not self._front and not getattr(self, "rechecked", False):
                     self.recheck()
+            elif meta["role"] == "research":
+                pass                                    # only reported: research_summary()
             elif meta["role"] == "level":
                 ks = self.keys[meta["key"]]
                 ks["points"][meta["level"]] = variant_id
@@ -207,9 +218,10 @@ class Planner:
         meta = self.meta[vid]
         if meta["role"] == "baseline":
             return {"id": vid, "kind": "baseline", "changes": {}, "label": "Your settings (baseline)"}
-        if meta["role"] == "level":
+        if meta["role"] in ("level", "research"):
             k, lvl = meta["key"], meta["level"]
-            return {"id": vid, "kind": "single", "changes": {k: lvl}, "label": f"{k} = {lvl}"}
+            label = f"{sl.research_label(k)} = {lvl}" if meta["role"] == "research" else f"{k} = {lvl}"
+            return {"id": vid, "kind": "single", "changes": {k: lvl}, "label": label}
         keys = meta["keys"]
         changes = {k: self._group_level(k) for k in keys}
         label = f"{keys[0]} = {changes[keys[0]]}" if len(keys) == 1 else \
@@ -372,6 +384,32 @@ class Planner:
                                   else None) for n, _f in FIELDS}
                     e[lvl]["how"] = "interpolated"
             out[key] = e
+        return out
+
+    def research_summary(self):
+        """[{key, label, own, level, runs: [{round, avg_fps, low1_fps, d_fps, d_cpu_ms, d_gpu_ms, replay_speed}],
+        d_fps, d_low1, spread_fps}] in test order: each research level against its closest baseline."""
+        rows = {}
+        for vid, r in sorted(self.results.items(), key=lambda kv: kv[1]["order"]):
+            meta = self.meta[vid]
+            if meta["role"] != "research":
+                continue
+            d, m = self._deltas(vid), r["m"]
+            row = rows.setdefault((meta["key"], meta["level"]), {
+                "key": meta["key"], "label": sl.research_label(meta["key"]), "level": meta["level"],
+                "own": self.research_own.get(meta["key"], sl.RESEARCH_DEFAULTS.get(meta["key"], "not set")),
+                "runs": []})
+            row["runs"].append({"round": meta.get("round"), "avg_fps": m.get("avg_fps"), "low1_fps": m.get("low1_fps"),
+                                "d_fps": d["d_fps"], "d_low1": d["d_low1"], "d_cpu_ms": d["d_cpu_ms"],
+                                "d_gpu_ms": d["d_gpu_ms"], "replay_speed": m.get("replay_speed")})
+        out = []
+        for row in rows.values():
+            def mean(k):
+                vals = [x[k] for x in row["runs"] if x[k] is not None]
+                return round(statistics.mean(vals), 2) if vals else None
+            fps = [x["avg_fps"] for x in row["runs"] if x["avg_fps"] is not None]
+            out.append({**row, "d_fps": mean("d_fps"), "d_low1": mean("d_low1"),
+                        "spread_fps": round(max(fps) - min(fps), 2) if len(fps) >= 2 else None})
         return out
 
     # ---------- saving ----------
