@@ -282,6 +282,7 @@ class App(ctk.CTk):
         self._own_sig = {}
         self.after(2000, self.watch_own)
         threading.Thread(target=self.refresh_scenes, daemon=True).start()
+        threading.Thread(target=estimate.load_data, daemon=True).start()     # newer estimate figures, if any
         threading.Thread(target=self.check_update, daemon=True).start()
         threading.Thread(target=self.check_whats_new, daemon=True).start()
 

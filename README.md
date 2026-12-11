@@ -106,6 +106,8 @@ It never sends your Windows user name, file paths or serial numbers.
 
 **Working on the code:** Python 3.12+ on Windows. `pip install -r requirements-dev.txt`, then `python -m irbench` opens the window from source, and `python -m pytest` runs the tests (no iRacing needed). The replays aren't in the repository (200 to 300 MB each, over GitHub's file limit); put the `.rpy` files in `replays/` from a release before building.
 
+**Updating the estimate figures:** the costs the app uses to estimate fps live in `data/estimates.json`. Edit it (one line per setting) and push it to `main`: every copy of the app downloads it at its next start, no release needed. A malformed file, or one with a newer `format` than an app understands, is ignored and that app keeps its last good figures. Run `python -m pytest tests/test_estimate_data.py` before pushing.
+
 **Building:** `bash build.sh` (PyInstaller, one folder with the exe and `_internal`). Each release has two zips: `iRacingBenchmark.zip` with the replays and `iRacingBenchmark-app-only.zip` without.
 
 **Adding a scene (leaderboard owner):** launch the replay in iRacing, pick the camera car and pause at the start, then run `python -m irbench.addscene --map <track map picture>`. It gives you the row to paste into the **Scenes** tab of the leaderboard Sheet.
