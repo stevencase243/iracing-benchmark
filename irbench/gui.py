@@ -1080,6 +1080,19 @@ class App(ctk.CTk):
             "Open folder", self.open_results)
         row("Backups of your settings", "Your own iRacing settings are copied here before every run, "
             "and the first run keeps ORIGINAL_ copies that are never overwritten.", "Open folder", self.open_backups)
+        c = self.card(left)
+        c.pack(fill="x", pady=(0, _px(10)))
+        c.grid_columnconfigure(0, weight=1)
+        tk.Label(c, text="Upload results automatically", font=tkfont(14, "bold"), fg=TEXT, bg=CARD, anchor="w").grid(
+            row=0, column=0, sticky="w", padx=_px(20), pady=(_px(14), 0))
+        tk.Label(c, text="Every finished run goes to the leaderboard without asking, while you're signed in with "
+                 "Discord. It sends what Submit sends: your Discord name, PC name, hardware, settings and the names "
+                 "of apps running during the test.", font=tkfont(12), fg=MUTED, bg=CARD, anchor="w", justify="left",
+                 wraplength=_px(440)).grid(row=1, column=0, sticky="w", padx=_px(20), pady=(_px(2), _px(14)))
+        self.auto_var = tk.BooleanVar(value=bool(account.load().get("auto_submit")))
+        ctk.CTkSwitch(c, text="", variable=self.auto_var, width=50, progress_color=ACCENT, fg_color=LINE,
+                      bg_color=CARD, command=lambda: account.save(auto_submit=self.auto_var.get())).grid(
+            row=0, column=1, rowspan=2, padx=_px(20))
         tk.Label(left, text=f"iRacing Benchmark {engine.__version__}.  Community tool, not made or endorsed by iRacing.",
                  font=tkfont(11), fg=DIM, bg=BG).pack(anchor="w", pady=(_px(6), 0))
         self.show_app_folder()
@@ -1266,6 +1279,8 @@ class App(ctk.CTk):
         self.res_nums["CPU per frame"].configure(text=_ms(sc.get("cpu_ms")), fg=CPU_COLOR)
         self.res_nums["GPU per frame"].configure(text=_ms(sc.get("gpu_ms")), fg=GPU_COLOR)
         head, why = held_back(r)
+        tip = estimate.advice_text(r.get("settings") or {}, limited_by(r), scene or r.get("scene"), short=True)
+        why = tip or why            # the per-frame numbers are just below
         self.verdict.configure(text=head, fg=CPU_COLOR if head.startswith("CPU") else GPU_COLOR if head.startswith("GPU")
                                else MUTED)
         self.verdict_sub.configure(text=why)
@@ -1860,6 +1875,15 @@ class App(ctk.CTk):
                 if "whats_new" in s:
                     WhatsNewWindow(self, s["whats_new"], s["prev"])
                     continue
+                if "auto_submitted" in s:
+                    ok, msg, r = s["auto_submitted"]
+                    self.log("Auto-upload: " + msg)
+                    if ok:
+                        mark_submitted(r)
+                        if r is self.result:
+                            self.show_submit()
+                            self.set_status(msg)
+                    continue
                 if "update_progress" in s:
                     self.update_btn.configure(text=f"Downloading... {s['update_progress']:.0%}")
                     continue
@@ -1891,6 +1915,7 @@ class App(ctk.CTk):
                     self.set_progress(1)
                     self.set_status("Done. Submit your result if you'd like to share it.")
                     self.show_submit()
+                    self.auto_submit(s["result"])
                     self.load_estimator()
                     self.show_presets()
                     self.go("Results")
@@ -1934,6 +1959,20 @@ class App(ctk.CTk):
         except ValueError:
             messagebox.showinfo("FPS goal", "Type the average fps you'd like, e.g. 90.")
             return
+        st = self.reco_setup(profile)
+        if not st:
+            return
+        est, warn, src, mine = st["est"], st["warn"], st["src"], st["own"]
+        target = "low" if self.goal_kind.get() == "1% low" else "avg"
+        goal_avg = goal / est.low_ratio if target == "low" else goal
+        changes, f0, f1 = estimate.recommend(est, mine, goal_avg, keep=self.neutral_keep(src))
+        RecoWindow(self, {"goal": goal, "target": target, "goal_avg": goal_avg, "est": est, "own": mine,
+                          "changes": drop_neutral(changes), "f0": f0, "f1": f1, "warn": warn, "round": 0,
+                          "keep": set(), "src": src})
+
+    def reco_setup(self, profile=None, quiet=False):
+        """What a recommendation works from: {est, warn, src, own (the user's own settings)}, or None (with a
+        message unless quiet) when there's no run to estimate from or the settings file can't be read."""
         mode = self.MODES[self.mode_menu.get()]
         profile = pick_profile(profile, mode, estimate.latest_profile(self.scene["id"], mode=mode))
         src = reco_source(profile)
@@ -1942,21 +1981,39 @@ class App(ctk.CTk):
         else:
             est, warn = self.reco_estimator()
         if est is None:
-            messagebox.showinfo("Run a benchmark first", "Run the benchmark once, then the estimates can work out "
-                                "settings for your goal.")
-            return
+            if not quiet:
+                messagebox.showinfo("Run a benchmark first", "Run the benchmark once, then the estimates can work "
+                                    "out settings for you.")
+            return None
         from .inifile import Ini
         try:
             mine = {k: v for k, (v, _c) in Ini(src["ini_path"]).options().items()}
         except OSError as e:
-            messagebox.showerror("iRacing settings", f"Couldn't read your iRacing settings: {e}")
+            if not quiet:
+                messagebox.showerror("iRacing settings", f"Couldn't read your iRacing settings: {e}")
+            return None
+        return {"est": est, "warn": warn, "src": src, "own": mine}
+
+    def balance_options(self, profile=None):
+        """[(option, changes, fps before, fps after)] for the three looks-versus-fps options, or None."""
+        st = self.reco_setup(profile, quiet=True)
+        if not st:
+            return None
+        keep = self.neutral_keep(st["src"])
+        out = []
+        for name in estimate.OPTIONS:
+            ch, f0, f1 = estimate.balance(st["est"], st["own"], name, keep=keep)
+            out.append((name, drop_neutral(ch), f0, f1))
+        return out
+
+    def open_option(self, name, profile=None):
+        st = self.reco_setup(profile)
+        if not st:
             return
-        target = "low" if self.goal_kind.get() == "1% low" else "avg"
-        goal_avg = goal / est.low_ratio if target == "low" else goal
-        changes, f0, f1 = estimate.recommend(est, mine, goal_avg, keep=self.neutral_keep(src))
-        RecoWindow(self, {"goal": goal, "target": target, "goal_avg": goal_avg, "est": est, "own": mine,
-                          "changes": drop_neutral(changes), "f0": f0, "f1": f1, "warn": warn, "round": 0,
-                          "keep": set(), "src": src})
+        ch, f0, f1 = estimate.balance(st["est"], st["own"], name, keep=self.neutral_keep(st["src"]))
+        RecoWindow(self, {"option": name, "goal": f1, "target": "avg", "goal_avg": f1, "est": st["est"],
+                          "own": st["own"], "changes": drop_neutral(ch), "f0": f0, "f1": f1, "warn": st["warn"],
+                          "round": 0, "keep": set(), "src": st["src"]})
 
     @staticmethod
     def neutral_keep(src):
@@ -2167,6 +2224,20 @@ class App(ctk.CTk):
         if ok:
             mark_submitted(self.result)
             self.show_submit()
+
+    def auto_submit(self, r):
+        """With Auto-upload on (Settings) and signed in, a finished full run goes to the leaderboard by itself.
+        Short test runs (a recommendation's quick check) aren't sent."""
+        if not account.load().get("auto_submit") or not (account.discord() or {}).get("token"):
+            return
+        import inspect
+        if r.get("sweep") or len(r.get("passes") or []) < inspect.signature(engine.Run).parameters["passes"].default:
+            return
+
+        def work():
+            ok, msg = upload.submit(r)
+            self.q.put({"auto_submitted": (ok, msg, r)})
+        threading.Thread(target=work, daemon=True).start()
 
     def show_submit(self):
         """Submit, or Submitted ✓ for a run already sent (remembered in its result file)."""
@@ -2559,7 +2630,8 @@ class RecoWindow(ctk.CTkToplevel):
             w.destroy()
         p, pad = self.plan, dict(padx=24)
         what = "1% low" if p["target"] == "low" else "average"
-        ctk.CTkLabel(self.body, text=f"Settings for {p['goal']:.0f} fps ({what})", font=font(22, "bold"),
+        title = p["option"] if p.get("option") else f"Settings for {p['goal']:.0f} fps ({what})"
+        ctk.CTkLabel(self.body, text=title, font=font(22, "bold"),
                      text_color=TEXT).pack(anchor="w", pady=(20, 0), **pad)
         worst_case_note(self.body, CARD, 600).pack(anchor="w", pady=(6, 0), **pad)
         t = p.get("tested")
@@ -2570,7 +2642,8 @@ class RecoWindow(ctk.CTkToplevel):
             head = (f"Tested on your PC: {sc['avg_fps']:.1f} fps, 1% low {sc.get('low1_fps') or 0:.1f} "
                     f"(estimated {self.figures(p['tested_est'])}). ")
             if met:
-                head += "Goal reached. These are the settings to race with."
+                head += ("As estimated. " if p.get("option") else "Goal reached. ") + \
+                    "These are the settings to race with."
             elif p["changes_next"]:
                 head += (f"Short of the goal, so the next step below starts from what was measured: "
                          f"{self.figures(p['f1'])}.")
@@ -2649,7 +2722,11 @@ class RecoWindow(ctk.CTkToplevel):
         self.keep ^= {k}
         p = self.plan
         neutral = self.app.neutral_keep(p["src"]) if p.get("src") else set()
-        changes, p["f0"], p["f1"] = estimate.recommend(p["est"], p["own"], p["goal_avg"], keep=self.keep | neutral)
+        if p.get("option"):
+            changes, p["f0"], p["f1"] = estimate.balance(p["est"], p["own"], p["option"], keep=self.keep | neutral)
+            p["goal"] = p["goal_avg"] = p["f1"]
+        else:
+            changes, p["f0"], p["f1"] = estimate.recommend(p["est"], p["own"], p["goal_avg"], keep=self.keep | neutral)
         p["changes"] = drop_neutral(changes)
         p["keep"] = set(self.keep)
         self.draw()

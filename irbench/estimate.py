@@ -400,3 +400,127 @@ def recommend(est, start, goal, keep=()):
         f = est.fps(s)
     changes = {k: (str(start.get(k)), v) for k, v in s.items() if str(start.get(k)) != v}
     return changes, f0, f
+
+
+# ---------- looks versus fps: three ready-made balances, no fps goal ----------
+OPTIONS = ("Most fps", "Balanced", "Best looks")
+OPTION_TEXT = {
+    "Most fps": "Cuts what costs your PC the most. Looks plainer.",
+    "Balanced": "Only the cuts that give a lot of fps for little you'd notice.",
+    "Best looks": "About the fps you have now, with more detail where it's nearly free on your PC.",
+}
+BALANCED_MIN = 0.02     # Balanced takes a cut only if it gives at least 2% fps per unit of how much it shows
+FREE = 0.01             # Best looks: a step up costing under 1% fps is "nearly free"
+CHEAP_W = 0.8           # Best looks pays for detail only with cuts this hard to notice (crowds, pit objects...)
+
+
+def _best(est, s, down, skip, f, min_gain=0.0):
+    """The most worthwhile single step: down, the most fps per unit of looks (among steps that give at least
+    min_gain fps); up, the least fps per unit."""
+    best = None
+    for k, v, w in _moves(s, down, skip):
+        t = est.fps(dict(s, **{k: v}))
+        if down and t - f < min_gain:
+            continue
+        score = (t - f) / w if down else w / max(f - t, 0.01)
+        if best is None or score > best[0]:
+            best = (score, k, v, w, t)
+    return best
+
+
+def balance(est, start, option, keep=()):
+    """Changes from `start` for one of OPTIONS, by the estimate: (changes {key: (before, after)}, fps before,
+    fps after). Which settings move depends on what holds the PC back, since the estimate does."""
+    s = {k: str(v) for k, v in start.items()}
+    skip = set(_unseen(est.scene)) | set(keep)
+    f0 = f = est.fps(s)
+    if option in ("Most fps", "Balanced"):
+        for _ in range(80):
+            b = _best(est, s, True, skip, f, min_gain=0.15)
+            if not b:
+                break
+            if option == "Balanced" and b[0] < BALANCED_MIN * f0:
+                break
+            s[b[1]] = b[2]
+            f = b[4]
+    else:
+        floor = f0 * (1 - FREE)
+        raised, cut = set(), set()
+        for _ in range(80):
+            up = _best(est, s, False, skip | cut, f)
+            if up and up[4] >= floor:
+                s[up[1]] = up[2]
+                raised.add(up[1])
+                f = up[4]
+                continue
+            if not up:
+                break
+            # pay for the next step up with a cut nobody notices, if one gives enough
+            t = dict(s, **{up[1]: up[2]})
+            paid = None
+            for k, v, w in _moves(t, True, skip | raised | {up[1]}):
+                if w <= CHEAP_W and w < up[3]:
+                    g = est.fps(dict(t, **{k: v}))
+                    if g >= floor and (paid is None or w < paid[2]):
+                        paid = (k, v, w, g)
+            if not paid:
+                break
+            s, f = dict(t, **{paid[0]: paid[1]}), paid[3]
+            raised.add(up[1])
+            cut.add(paid[0])
+    changes = {k: (str(start.get(k)), v) for k, v in s.items() if str(start.get(k)) != v}
+    return changes, f0, f
+
+
+# ---------- what holds the PC back, in plain words ----------
+ADVICE_KEYS = ("MaxCockpitMirrors",) + tuple(k for k in TUNE if k != "MSAASamples")
+
+
+def advice(settings, who, scene=None):
+    """(helps, barely) setting names for a CPU- or GPU-limited PC with these settings: the ones whose cost
+    falls mostly on the limiting side (cutting them wins fps) and the ones that cost mostly on the other side
+    (they barely matter). Biggest first."""
+    if who not in ("CPU", "GPU"):
+        return [], []
+    from . import options
+    s = {k: str(v) for k, v in settings.items()}
+    c0, g0, a0 = _cost(s, scene)
+    rows = []
+    for k in ADVICE_KEYS:
+        if k not in s or k in _unseen(scene):
+            continue
+        low = "0" if k != "MaxCockpitMirrors" else "1"
+        if k in TUNE:
+            low = TUNE[k][2]
+        if s[k] == low:
+            continue
+        c1, g1, _ = _cost(dict(s, **{k: low}), scene)
+        rows.append((options.info(k)[0], c0 - c1, g0 - g1))
+    side = 1 if who == "CPU" else 2
+    other = 3 - side
+    helps = [r[0] for r in sorted(rows, key=lambda r: -r[side]) if r[side] >= 0.3 and r[side] >= r[other]]
+    barely = [r[0] for r in sorted(rows, key=lambda r: -r[other]) if r[other] >= 0.3 and r[side] < 0.5 * r[other]]
+    if who == "CPU":
+        barely = ["resolution", "anti-aliasing"] + barely
+    elif a0:
+        helps = ["anti-aliasing"] + helps
+    return helps[:3], barely[:3]
+
+
+def advice_text(settings, who, scene=None, short=False):
+    helps, barely = advice(settings, who, scene)
+    if short:
+        helps, barely = helps[:2], barely[:2]
+
+    def names(xs):
+        xs = [x[0].lower() + x[1:] if x[:1].isupper() and not x[1:2].isupper() else x for x in xs]
+        return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+    if short and helps and barely:
+        h = names(helps)
+        return f"{h[0].upper() + h[1:]} cost the most fps; {names(barely)} barely matter."
+    out = []
+    if helps:
+        out.append(f"Cutting {names(helps)} wins the most fps.")
+    if barely:
+        out.append(f"{names(barely)[0].upper() + names(barely)[1:]} barely matter, so they can stay up.")
+    return " ".join(out)

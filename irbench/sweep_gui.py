@@ -231,12 +231,16 @@ class SweepPage:
         left.grid(row=0, column=0, sticky="nsw", padx=(0, 18))
         pad = dict(padx=18, anchor="w")
         self.app.mode_banner(left, test=False).pack(fill="x", padx=18, pady=(14, 0))
-        # 1. the goal, and the quick way to it
-        ctk.CTkLabel(left, text="Hit my fps goal", font=G.font(20, "bold"), text_color=G.TEXT).pack(pady=(14, 2), **pad)
+        # 1. what holds the PC back, and three ready-made balances of looks and fps
+        self.balance_box = ctk.CTkFrame(left, fg_color="transparent")
+        self.balance_box.pack(fill="x")
+        G.worst_case_note(left, G.CARD, 300).pack(fill="x", padx=18, pady=(12, 0))
+        # 2. or a goal
+        tk.Frame(left, bg=G.LINE, height=1).pack(fill="x", padx=18, pady=(18, 12))
+        ctk.CTkLabel(left, text="Or hit an fps goal", font=G.font(17, "bold"), text_color=G.TEXT).pack(pady=(0, 2), **pad)
         ctk.CTkLabel(left, text="Changes from your own iRacing settings to reach the goal, with the fps each one "
                      "should give. You can test them before anything is changed.", font=G.font(12),
                      text_color=G.MUTED, wraplength=310, justify="left").pack(pady=(0, 8), **pad)
-        G.worst_case_note(left, G.CARD, 300).pack(fill="x", padx=18, pady=(0, 10))
         btn = self.app.build_goal(left, G.CARD)
         btn.configure(command=self.recommend)
         # 2. measuring every setting on this PC, for exact numbers
@@ -334,6 +338,10 @@ class SweepPage:
         if busy or sig != getattr(self, "_shown_sig", 0):      # rebuilding the table takes seconds: only when it changed
             self._shown_sig = sig
             self.show_profile(shown)
+        bsig = (sig, self.G.history_sig(), self.app.scene["id"], self.app.mode_menu.get())
+        if bsig != getattr(self, "_balance_sig", None):
+            self._balance_sig = bsig
+            self.show_balance()
 
     def pick(self, label):
         """Show the sweep picked in the list at the top of the results."""
@@ -342,6 +350,68 @@ class SweepPage:
         if p:
             self.chosen = p.get("sweep")
             self.show_profile(p)
+
+    # ---------- what holds the PC back, and the three balances ----------
+    def show_balance(self):
+        from . import estimate
+        G, ctk = self.G, self.ctk
+        for w in self.balance_box.winfo_children():
+            w.destroy()
+        pad = dict(padx=18, anchor="w")
+        best, fallback = estimate.latest(self.app.scene["id"])
+        r = best or fallback
+        if r:
+            head, why = G.held_back(r)
+            who = G.limited_by(r)
+            scene = next((x for x in self.app.scenes if x["id"] == r.get("replay")), None) or r.get("scene")
+            tip = estimate.advice_text(r.get("settings") or {}, who, scene)
+            if head:
+                ctk.CTkLabel(self.balance_box, text="WHAT HOLDS YOUR PC BACK", font=G.font(11, "bold"),
+                             text_color=G.DIM).pack(pady=(14, 0), **pad)
+                ctk.CTkLabel(self.balance_box, text=head, font=G.font(18, "bold"),
+                             text_color=G.CPU_COLOR if who == "CPU" else G.GPU_COLOR).pack(**pad)
+                ctk.CTkLabel(self.balance_box, text=f"{why} {tip}".strip(), font=G.font(12), text_color=G.MUTED,
+                             wraplength=300, justify="left").pack(**pad)
+        ctk.CTkLabel(self.balance_box, text="Pick a balance", font=G.font(20, "bold"), text_color=G.TEXT).pack(
+            pady=(16, 0), **pad)
+        ctk.CTkLabel(self.balance_box, text="Ready-made changes from your own settings, between looks and fps. "
+                     "See them and test them before anything changes.", font=G.font(12), text_color=G.MUTED,
+                     wraplength=300, justify="left").pack(pady=(0, 8), **pad)
+        opts = self.app.balance_options(getattr(self, "shown", None))
+        if not opts:
+            ctk.CTkLabel(self.balance_box, text="Run the benchmark once and these appear.", font=G.font(12),
+                         text_color=G.DIM).pack(**pad)
+            return
+        for name, ch, f0, f1 in opts:
+            self.balance_card(name, ch, f0, f1)
+
+    def balance_card(self, name, ch, f0, f1):
+        from . import estimate
+        G, ctk = self.G, self.ctk
+        pick = name == "Balanced"
+        card = ctk.CTkFrame(self.balance_box, fg_color=G.CARD2, corner_radius=10, border_width=2,
+                            border_color=G.ACCENT if pick else G.CARD2)
+        card.pack(fill="x", padx=18, pady=(0, 8))
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(8, 0))
+        ctk.CTkLabel(top, text=name, font=G.font(14, "bold"), text_color=G.TEXT).pack(side="left")
+        if pick:
+            ctk.CTkLabel(top, text="suggested", font=G.font(11, "bold"), text_color=G.ACCENT).pack(side="left", padx=6)
+        d = f1 - f0
+        fig = f"≈ {f1:.0f} fps" + (f"  ({d:+.0f})" if abs(d) >= 0.5 else "")
+        ctk.CTkLabel(top, text=fig, font=G.font(14, "bold"), text_color=G.TEXT).pack(side="right")
+        ctk.CTkLabel(card, text=estimate.OPTION_TEXT[name], font=G.font(11), text_color=G.MUTED, wraplength=270,
+                     justify="left").pack(padx=12, anchor="w")
+        if ch:
+            n = len(ch)
+            link = ctk.CTkLabel(card, text=f"See the {n} change{'s' if n > 1 else ''} ›", font=G.font(11, "bold"),
+                                text_color=G.ACCENT, cursor="hand2")
+            link.pack(padx=12, pady=(2, 8), anchor="w")
+            for w in (card, top, link):
+                w.bind("<Button-1>", lambda _e, n=name: self.app.open_option(n, getattr(self, "shown", None)))
+        else:
+            ctk.CTkLabel(card, text="Your settings are already there.", font=G.font(11), text_color=G.DIM).pack(
+                padx=12, pady=(2, 8), anchor="w")
 
     # ---------- submitting a whole sweep ----------
     def submit_all_row(self, profile):
