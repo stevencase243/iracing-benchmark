@@ -358,7 +358,9 @@ class SweepPage:
         if busy or sig != getattr(self, "_shown_sig", 0):      # rebuilding the table takes seconds: only when it changed
             self._shown_sig = sig
             self.show_profile(shown)
-        bsig = (sig, self.G.history_sig(), self.app.scene["id"], self.app.mode_menu.get())
+        from . import account
+        bsig = (sig, self.G.history_sig(), self.app.scene["id"], self.app.mode_menu.get(),
+                account.load().get("retest_due"))
         if bsig != getattr(self, "_balance_sig", None):
             self._balance_sig = bsig
             self.show_balance()
@@ -378,6 +380,19 @@ class SweepPage:
         for w in self.balance_box.winfo_children():
             w.destroy()
         pad = dict(padx=18, anchor="w")
+        from . import journey
+        nxt = journey.next_step(self.app.journey_state())
+        if nxt and nxt[1] in ("retest", "bench"):
+            box = ctk.CTkFrame(self.balance_box, fg_color=G.CARD2, corner_radius=10, border_width=2,
+                               border_color=G.ACCENT)
+            box.pack(fill="x", padx=18, pady=(14, 0))
+            ctk.CTkLabel(box, text="NEXT STEP", font=G.font(11, "bold"), text_color=G.ACCENT).pack(
+                padx=12, pady=(8, 0), anchor="w")
+            ctk.CTkLabel(box, text=nxt[0], font=G.font(13, "bold"), text_color=G.TEXT, wraplength=270,
+                         justify="left").pack(padx=12, anchor="w")
+            ctk.CTkButton(box, text="Benchmark my settings  ›", height=32, font=G.font(12, "bold"),
+                          fg_color=G.ACCENT, hover_color=G.ACCENT_HOVER, text_color="#ffffff",
+                          command=lambda a=nxt[1]: self.app.next_action(a)).pack(padx=12, pady=(6, 10), anchor="w")
         best, fallback = estimate.latest(self.app.scene["id"])
         r = best or fallback
         if r:

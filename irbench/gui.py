@@ -13,7 +13,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from . import account, charts, engine, estimate, inifile, login, options, presets, scenes, timeline, upload
-from . import cputemp, score, update
+from . import cputemp, journey, score, update
 from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
 from . import screen_tiles
@@ -285,6 +285,8 @@ class App(ctk.CTk):
         threading.Thread(target=estimate.load_data, daemon=True).start()     # newer estimate figures, if any
         threading.Thread(target=self.check_update, daemon=True).start()
         threading.Thread(target=self.check_whats_new, daemon=True).start()
+        if not account.load().get("onboarded") and not history():
+            self.after(900, lambda: WelcomeWindow(self))
 
     # ---------- updates ----------
     def check_update(self):
@@ -431,8 +433,8 @@ class App(ctk.CTk):
         self.go("Home")
 
     # top bar: logo, the four tabs, the signed-in account
-    NAV = [("Home", "home"), ("Test settings", "screen"), ("Tune", "sweep"), ("Results", "results"),
-           ("Leaderboard", "board"), ("Settings", "gear")]
+    NAV = [("Home", "home"), ("Tune", "sweep"), ("Results", "results"), ("Leaderboard", "board"),
+           ("Settings", "gear")]       # Test settings opens from Home (Advanced)
 
     def build_header(self):
         bar = tk.Frame(self, bg=SIDE, height=_px(74))
@@ -546,7 +548,7 @@ class App(ctk.CTk):
             ic.create_oval(9 * p, 8 * p, 13 * p, 12 * p, fill=SIDE, outline="")
 
     def nav_hover(self, name, on):
-        if name != getattr(self, "view", None):
+        if name != getattr(self, "view", None) and not (name == "Home" and self.view == "Test settings"):
             self.nav[name][1].configure(fg=TEXT if on else MUTED)
             self.draw_icon(name, TEXT if on else MUTED)
 
@@ -557,12 +559,14 @@ class App(ctk.CTk):
         self.view = name
         self.toggle_account(False)
         for n, (ic, lb, line, _k) in self.nav.items():
-            on = n == name
+            on = n == name or (name == "Test settings" and n == "Home")
             lb.configure(fg=ACCENT if on else MUTED)
             line.configure(bg=ACCENT if on else SIDE)
             self.draw_icon(n, ACCENT if on else MUTED)
         # fill the page while it's still hidden, then show it whole: raising it first showed half of the
         # old page and half of the new one while it was being rebuilt
+        if name == "Home":
+            self.show_steps()
         if name == "Tune":
             self.sweep_page.refresh()
         if name == "Results":
@@ -572,6 +576,133 @@ class App(ctk.CTk):
             self.show_page(self.page if getattr(self, "page", None) else "Main")
         self.update_idletasks()
         self.views[name].tkraise()
+
+    # ---------- the guided steps ----------
+    def journey_state(self):
+        runs = history()
+        a = account.load()
+        return {"signed_in": bool((account.discord() or {}).get("token")), "screen_set": a.get("screen_set"),
+                "runs": len(runs), "mine_runs": sum(1 for r in runs if is_mine(r)),
+                "improved": a.get("improved") or bool(estimate.saved_profiles()),
+                "retest_due": a.get("retest_due"), "submitted": any(r.get("_submitted") for r in runs),
+                "who": limited_by(runs[0]) if runs else "–"}
+
+    def show_steps(self):
+        """Home's step row, in place of the scene notes until the needed steps are done."""
+        if not hasattr(self, "steps_card"):
+            return
+        st = self.journey_state()
+        if journey.finished(st) and not getattr(self, "force_steps", False):
+            self.steps_card.grid_forget()
+            self.home_more.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
+            return
+        self.home_more.grid_forget()
+        c = self.steps_card
+        c.grid(row=1, column=0, sticky="nsew", pady=(_px(18), 0))
+        for w in c.winfo_children():
+            w.destroy()
+        d, now = journey.done(st), journey.current(st)
+        head = tk.Frame(c, bg=CARD)
+        head.pack(fill="x", padx=_px(20), pady=(_px(14), _px(8)))
+        tk.Label(head, text="YOUR STEPS", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(side="left")
+        tk.Label(head, text="Click a step to do it", font=tkfont(10), fg=DIM, bg=CARD).pack(side="right")
+        row = tk.Frame(c, bg=CARD)
+        row.pack(fill="x", padx=_px(14), pady=(0, _px(16)))
+        for i, (key, title, sub, optional) in enumerate(journey.STEPS):
+            row.grid_columnconfigure(i, weight=1, uniform="steps")
+            on, ok = key == now, d[key]
+            border = ACCENT if on else CARD2
+            t = ctk.CTkFrame(row, fg_color=CARD2, corner_radius=10, border_width=2, border_color=border, height=78)
+            t.grid(row=0, column=i, sticky="nsew", padx=_px(5))
+            t.pack_propagate(False)
+            mark = f"✓  {i + 1}" if ok else (f"{i + 1}  ·  now" if on else str(i + 1))
+            a = tk.Label(t, text=mark, font=tkfont(11, "bold"), fg=GOOD if ok else ACCENT if on else DIM, bg=CARD2)
+            a.pack(anchor="w", padx=_px(12), pady=(_px(9), 0))
+            b = tk.Label(t, text=title, font=tkfont(13, "bold"), fg=TEXT if (ok or on) else MUTED, bg=CARD2)
+            b.pack(anchor="w", padx=_px(12))
+            info = self.step_info(key, ok) or sub
+            cl = tk.Label(t, text=info, font=tkfont(10), fg=MUTED if (ok or on) else DIM, bg=CARD2, anchor="w",
+                          justify="left", wraplength=_px(120))
+            cl.pack(anchor="w", padx=_px(12))
+            for w in (t, a, b, cl):
+                w.bind("<Button-1>", lambda e, k=key: self.do_step(k))
+                w.configure(cursor="hand2")
+
+    def step_info(self, key, ok):
+        if not ok:
+            return ""
+        if key == "signin":
+            return (account.discord() or {}).get("name") or "signed in"
+        if key == "screen":
+            return self.mode_menu.get()
+        return {"bench": "done", "improve": "done", "share": "on the leaderboard"}[key]
+
+    def do_step(self, key):
+        if key == "signin":
+            if (account.discord() or {}).get("token"):
+                self.toggle_account(True)
+            else:
+                self.sign_in()
+        elif key == "screen":
+            self.flash(self.mode_menu)
+            account.save(screen_set=True)
+            self.show_steps()
+        elif key == "bench":
+            self.ready_mine()
+        elif key == "improve":
+            self.go("Tune")
+        elif key == "share":
+            self.go("Results")
+
+    def ready_mine(self):
+        """Pick My settings on the user's own screens and point at Run."""
+        own = engine.screen_setup()
+        lbl = next((l for l, k in self.MODES.items() if k == own), None) if own and engine.standard_fits(own) else None
+        lbl = lbl or next((l for l, k in self.MODES.items() if k == "mine"), None)
+        if lbl and not self.run_obj:
+            self.mode_menu.set(lbl)
+            self.mode_changed(lbl)
+            self.pick_preset(presets.MINE)
+        self.go("Home")
+        self.flash(self.run_btn)
+
+    def flash(self, w, n=6):
+        """Draw the eye to a widget: its border blinks in the accent colour a few times."""
+        try:
+            if isinstance(w, ctk.CTkButton):
+                c0 = w.cget("fg_color")
+                w.configure(fg_color=ACCENT_HOVER if n % 2 else c0)
+                if n > 0:
+                    self.after(220, lambda: (w.configure(fg_color=c0), self.flash(w, n - 1) if n > 1 else None))
+                return
+            c0 = w.cget("highlightbackground") if "highlightbackground" in w.keys() else None
+            w.configure(highlightthickness=2, highlightbackground=ACCENT if n % 2 else CARD)
+            if n > 0:
+                self.after(220, lambda: self.flash(w, n - 1))
+            else:
+                w.configure(highlightthickness=0, highlightbackground=c0 or CARD)
+        except tk.TclError:
+            pass
+
+    def next_action(self, action):
+        if action == "bench":
+            self.ready_mine()
+        elif action == "retest":
+            self.ready_mine()
+        elif action == "improve":
+            self.go("Tune")
+        elif action == "share":
+            self.submit()
+
+    def show_next_btn(self):
+        """Results' orange button: the next step when there is one, else Run again."""
+        nxt = journey.next_step(self.journey_state())
+        labels = {"bench": "Run my first benchmark", "retest": "Benchmark my new settings",
+                  "improve": "Next: improve my fps  ›"}
+        if nxt and nxt[1] in labels:
+            self.next_btn.configure(text=labels[nxt[1]], command=lambda a=nxt[1]: self.next_action(a))
+        else:
+            self.next_btn.configure(text="Run again", command=self.run_again)
 
     # ---------- Home ----------
     def card(self, parent, **kw):
@@ -616,8 +747,9 @@ class App(ctk.CTk):
         self.scene_picker.pack(anchor="w", pady=(_px(8), 0))
 
         # under the scene: what it puts your PC through, and how your runs on it went
-        more = tk.Frame(left, bg=BG)
+        more = self.home_more = tk.Frame(left, bg=BG)
         more.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
+        self.steps_card = self.card(left)
         more.grid_columnconfigure(0, weight=1, uniform="more")
         more.grid_columnconfigure(1, weight=1, uniform="more")
         tests = self.card(more)
@@ -682,7 +814,14 @@ class App(ctk.CTk):
         right = self.card(home, width=430)
         right.grid(row=0, column=1, sticky="nsew")
         right.pack_propagate(False)
-        tk.Label(right, text="1. SCREEN", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(anchor="w", padx=_px(22), pady=(_px(20), _px(6)))
+        sh = tk.Frame(right, bg=CARD)
+        sh.pack(fill="x", padx=_px(22), pady=(_px(20), _px(6)))
+        tk.Label(sh, text="1. SCREEN", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(side="left")
+        adv = tk.Label(sh, text="Advanced: test settings ›", font=tkfont(10, "bold"), fg=MUTED, bg=CARD, cursor="hand2")
+        adv.pack(side="right")
+        adv.bind("<Button-1>", lambda e: self.go("Test settings"))
+        adv.bind("<Enter>", lambda e: adv.configure(fg=ACCENT))
+        adv.bind("<Leave>", lambda e: adv.configure(fg=MUTED))
         self.mode_menu = ScreenTiles(right, self.MODES, self.OWN_SHORT,
                                      {"card": CARD, "tile": CARD2, "on_bg": "#241a16", "accent": ACCENT, "text": TEXT,
                                       "muted": MUTED, "dim": DIM, "font": tkfont(10, "bold")},
@@ -980,6 +1119,11 @@ class App(ctk.CTk):
         mid.grid(row=0, column=0, sticky="nsew", padx=(0, _px(20)))
         gh = tk.Frame(mid, bg=BG)
         gh.pack(fill="x")
+        back = tk.Label(gh, text="‹ Home", font=tkfont(13, "bold"), fg=MUTED, bg=BG, cursor="hand2")
+        back.pack(side="left", padx=(0, _px(14)))
+        back.bind("<Button-1>", lambda e: self.go("Home"))
+        back.bind("<Enter>", lambda e: back.configure(fg=ACCENT))
+        back.bind("<Leave>", lambda e: back.configure(fg=MUTED))
         tk.Label(gh, text="Test settings", font=tkfont(22, "bold"), fg=TEXT, bg=BG).pack(side="left")
         self.view_seg = ctk.CTkSegmentedButton(gh, values=["Main", "Advanced"], font=font(13, "bold"), height=32,
                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
@@ -1194,13 +1338,14 @@ class App(ctk.CTk):
                       text_color=TEXT, command=lambda: HistoryWindow(self)).grid(row=0, column=0, sticky="ew", padx=(0, 4))
         ctk.CTkButton(bt, text="Analysis files", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                       text_color=TEXT, command=self.open_run_files).grid(row=0, column=1, sticky="ew", padx=4)
-        ctk.CTkButton(bt, text="Leaderboard", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
-                      text_color=TEXT, command=lambda: webbrowser.open(upload.PAGE_URL)).grid(row=0, column=2, sticky="ew", padx=(4, 0))
+        ctk.CTkButton(bt, text="Run again", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=self.run_again).grid(row=0, column=2, sticky="ew", padx=(4, 0))
         self.submit_btn = ctk.CTkButton(bt, text="Submit to leaderboard", height=40, font=font(14, "bold"), fg_color=BLUE,
                                         hover_color="#3d7fe8", state="disabled", command=self.submit)
         self.submit_btn.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(_px(8), 0))
-        ctk.CTkButton(bt, text="Run again", height=40, font=font(14, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      text_color="#ffffff", command=self.run_again).grid(row=2, column=0, columnspan=3, sticky="ew", pady=(_px(8), 0))
+        self.next_btn = ctk.CTkButton(bt, text="Run again", height=40, font=font(14, "bold"), fg_color=ACCENT,
+                                      hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.run_again)
+        self.next_btn.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(_px(8), 0))
 
         right = self.card(page)
         right.grid(row=0, column=2, sticky="nsew")
@@ -1279,6 +1424,7 @@ class App(ctk.CTk):
         self.res_nums["0.1% low"].configure(text=_fps(sc.get("low01_fps")))
         self.res_nums["CPU per frame"].configure(text=_ms(sc.get("cpu_ms")), fg=CPU_COLOR)
         self.res_nums["GPU per frame"].configure(text=_ms(sc.get("gpu_ms")), fg=GPU_COLOR)
+        self.show_next_btn()
         head, why = held_back(r)
         tip = estimate.advice_text(r.get("settings") or {}, limited_by(r), scene or r.get("scene"), short=True)
         why = tip or why            # the per-frame numbers are just below
@@ -1917,6 +2063,8 @@ class App(ctk.CTk):
                     self.set_status("Done. Submit your result if you'd like to share it.")
                     self.show_submit()
                     self.auto_submit(s["result"])
+                    if is_mine(s["result"]):
+                        account.save(retest_due=False)
                     self.load_estimator()
                     self.show_presets()
                     self.go("Results")
@@ -2120,6 +2268,7 @@ class App(ctk.CTk):
             messagebox.showerror("Not changed", str(e))
             return False
         self.log(f"Changed {len(changes)} of your iRacing settings. Backup: {backup}")
+        account.save(improved=True, retest_due=True)
         self.set_status("Your iRacing settings were changed. Undo is below.")
         self.show_undo()
         self.refresh_own(say=False)
@@ -2348,6 +2497,11 @@ def run_screen(r):
     return engine.STANDARDS.get(key, (key,))[0]
 
 
+def is_mine(r):
+    """A run of the user's own settings (on any screen), as Improve needs."""
+    return preset_name(r).startswith("My settings") or (r.get("base") or {}).get("key") == presets.MINE
+
+
 def preset_name(r):
     name = {"Race": "Medium", "VR": "Custom"}.get(r.get("preset"), r.get("preset") or "Custom")
     base = r.get("base") or {}
@@ -2558,6 +2712,98 @@ def _shown(key, v):
     if kind[0] == "switch" and v in ("0", "1"):
         return "On" if v == "1" else "Off"
     return v
+
+
+class WelcomeWindow(ctk.CTkToplevel):
+    """The first start: what the app does, sign in, which screens. Ends on Home with My settings ready to run.
+    Shown once; Skip ends it too."""
+
+    def __init__(self, app):
+        super().__init__(app, fg_color=BG)
+        self.app = app
+        self.title("Welcome")
+        self.geometry("600x470")
+        self.resizable(False, False)
+        self.transient(app)
+        self.after(100, self.lift)
+        self.protocol("WM_DELETE_WINDOW", self.skip)
+        self.body = ctk.CTkFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True, padx=28, pady=22)
+        self.page(1)
+
+    def head(self, n, title, sub):
+        ctk.CTkLabel(self.body, text=f"Step {n} of 3", font=font(12), text_color=DIM).pack(anchor="w")
+        ctk.CTkLabel(self.body, text=title, font=font(24, "bold"), text_color=TEXT).pack(anchor="w")
+        ctk.CTkLabel(self.body, text=sub, font=font(13), text_color=MUTED, wraplength=540, justify="left").pack(
+            anchor="w", pady=(4, 14))
+
+    def buttons(self, main, cmd, other="Skip", other_cmd=None):
+        row = ctk.CTkFrame(self.body, fg_color="transparent")
+        row.pack(side="bottom", fill="x")
+        ctk.CTkButton(row, text=main, height=40, width=200, font=font(14, "bold"), fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, text_color="#ffffff", command=cmd).pack(side="right")
+        ctk.CTkButton(row, text=other, height=40, width=110, font=font(13), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=other_cmd or self.skip).pack(side="right", padx=(0, 10))
+
+    def page(self, n):
+        for w in self.body.winfo_children():
+            w.destroy()
+        if n == 1:
+            self.head(1, "Welcome to iRacing Benchmark", "Three quick steps and you're ready for your first run.")
+            for t in ("Measures your fps on the same hard replay as everyone else: 60 cars, night, rain.",
+                      "Tells you what holds your PC back and what to change for more fps or better looks.",
+                      "Changes nothing for good: your own iRacing settings are put back after every test."):
+                ctk.CTkLabel(self.body, text="•  " + t, font=font(13), text_color=TEXT, wraplength=530,
+                             justify="left").pack(anchor="w", pady=(0, 8))
+            self.buttons("Get started  ›", lambda: self.page(2))
+        elif n == 2:
+            self.head(2, "Sign in with Discord", "Your runs are kept under your Discord name, so you can compare "
+                      "your PCs and, if you want, share results on the league leaderboard. Nothing is shared "
+                      "until you choose to.")
+            if (account.discord() or {}).get("token"):
+                ctk.CTkLabel(self.body, text=f"✓  Signed in as {(account.discord() or {}).get('name', '')}",
+                             font=font(14, "bold"), text_color=GOOD).pack(anchor="w")
+                self.buttons("Next  ›", lambda: self.page(3), "Back", lambda: self.page(1))
+            else:
+                ctk.CTkButton(self.body, text="Sign in with Discord", height=40, width=220, font=font(14, "bold"),
+                              fg_color="#5865F2", hover_color="#4752c4",
+                              command=lambda: (self.app.sign_in(), self.page(3))).pack(anchor="w")
+                ctk.CTkLabel(self.body, text="Your browser opens; come back here afterwards.", font=font(11),
+                             text_color=DIM).pack(anchor="w", pady=(6, 0))
+                self.buttons("Next  ›", lambda: self.page(3), "Back", lambda: self.page(1))
+        else:
+            self.head(3, "Which screens do you race on?", "Your first run tests your own settings on your own "
+                      "screens: that's what the app needs to tell you what to change.")
+            own = engine.screen_setup()
+            labels = {k: l for l, k in self.app.MODES.items()}
+            opts = []
+            if own and own in labels and engine.standard_fits(own):
+                opts.append((own, f"{engine.STANDARDS[own][0]} (found on this PC)"))
+            opts += [("mine", "My screens, as they're set in iRacing"), ("vr", "VR headset")]
+            for key, text in opts:
+                ctk.CTkButton(self.body, text=text, height=44, anchor="w", font=font(14, "bold"), fg_color=CARD2,
+                              hover_color=LINE, text_color=TEXT, border_width=2,
+                              border_color=ACCENT if key == opts[0][0] else CARD2,
+                              command=lambda k=key: self.finish(labels.get(k))).pack(fill="x", pady=(0, 8))
+            ctk.CTkLabel(self.body, text="The standard tests for comparing with others stay on Home.",
+                         font=font(11), text_color=DIM).pack(anchor="w")
+            self.buttons("Done  ›", lambda: self.finish(labels.get(opts[0][0])), "Back", lambda: self.page(2))
+
+    def finish(self, label):
+        a = self.app
+        if label:
+            a.mode_menu.set(label)
+            a.mode_changed(label)
+            a.pick_preset(presets.MINE)
+        account.save(onboarded=True, screen_set=True)
+        self.destroy()
+        a.go("Home")
+        a.flash(a.run_btn)
+
+    def skip(self):
+        account.save(onboarded=True)
+        self.destroy()
+        self.app.go("Home")
 
 
 class WhatsNewWindow(ctk.CTkToplevel):
