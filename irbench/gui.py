@@ -592,7 +592,7 @@ class App(ctk.CTk):
         if not hasattr(self, "steps_card"):
             return
         st = self.journey_state()
-        if journey.finished(st) and not getattr(self, "force_steps", False):
+        if journey.finished(st) and not account.load().get("show_steps"):
             self.steps_card.grid_forget()
             self.home_more.grid(row=1, column=0, sticky="ew", pady=(_px(18), 0))
             return
@@ -605,7 +605,12 @@ class App(ctk.CTk):
         head = tk.Frame(c, bg=CARD)
         head.pack(fill="x", padx=_px(20), pady=(_px(14), _px(8)))
         tk.Label(head, text="YOUR STEPS", font=tkfont(10, "bold"), fg=DIM, bg=CARD).pack(side="left")
-        tk.Label(head, text="Click a step to do it", font=tkfont(10), fg=DIM, bg=CARD).pack(side="right")
+        if journey.finished(st):
+            hide = tk.Label(head, text="Hide", font=tkfont(10, "bold"), fg=MUTED, bg=CARD, cursor="hand2")
+            hide.pack(side="right")
+            hide.bind("<Button-1>", lambda e: (account.save(show_steps=False), self.show_steps()))
+        else:
+            tk.Label(head, text="Click a step to do it", font=tkfont(10), fg=DIM, bg=CARD).pack(side="right")
         row = tk.Frame(c, bg=CARD)
         row.pack(fill="x", padx=_px(14), pady=(0, _px(16)))
         for i, (key, title, sub, optional) in enumerate(journey.STEPS):
@@ -627,6 +632,11 @@ class App(ctk.CTk):
             for w in (t, a, b, cl):
                 w.bind("<Button-1>", lambda e, k=key: self.do_step(k))
                 w.configure(cursor="hand2")
+
+    def show_guide_again(self):
+        account.save(show_steps=True)
+        self.go("Home")
+        WelcomeWindow(self)
 
     def step_info(self, key, ok):
         if not ok:
@@ -1225,6 +1235,8 @@ class App(ctk.CTk):
             "Open folder", self.open_results)
         row("Backups of your settings", "Your own iRacing settings are copied here before every run, "
             "and the first run keeps ORIGINAL_ copies that are never overwritten.", "Open folder", self.open_backups)
+        row("Getting started", "The welcome guide and the steps on Home, shown again.", "Show again",
+            self.show_guide_again)
         c = self.card(left)
         c.pack(fill="x", pady=(0, _px(10)))
         c.grid_columnconfigure(0, weight=1)
