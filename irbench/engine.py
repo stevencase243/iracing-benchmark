@@ -598,7 +598,10 @@ class Run:
 
         def launch():
             try:
-                return bool(self.launcher(self.scene["file"]))
+                try:
+                    return bool(self.launcher(self.scene["file"], say=lambda m: self.say(m)))
+                except TypeError:       # a launcher that takes only the file
+                    return bool(self.launcher(self.scene["file"]))
             except Exception as e:      # anything wrong with UI Automation: the person clicks instead
                 self.say(f"Couldn't press Launch for you ({e}).")
                 return False

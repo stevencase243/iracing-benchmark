@@ -65,43 +65,92 @@ def _ui_running():
     return UI_EXE.lower() in out.lower()
 
 
+COLD_START_S = 240.0     # starting the iRacing app and signing in can take minutes
+
+
 def press_launch(replay_file, timeout=60.0, say=print):
     """Invoke Launch on `replay_file`'s row in the iRacing app, starting the app and opening its Replays page
-    if needed. Returns True once Launch was invoked, False if anything couldn't be found in time."""
+    if needed. Returns True once Launch was invoked; otherwise says why and returns False."""
     try:
         uia, U = _uia()
     except (OSError, ImportError) as e:
-        say(f"Couldn't use Windows UI Automation ({e}).")
+        say(f"Couldn't press Launch for you: Windows UI Automation isn't available ({e}).")
         return False
     if not _ui_running():
         exe = find_iracing_ui()
         if not exe:
+            say("Couldn't press Launch for you: the iRacing app isn't installed where Windows says it is.")
             return False
         say("Starting the iRacing app...")
         subprocess.Popen(["explorer.exe", str(exe)], creationflags=NO_WINDOW)   # as the normal user
+        timeout = max(timeout, COLD_START_S)
     t0 = time.time()
-    opened_replays = False
+    replays_at, seen_window, seen_page, restored = None, False, False, False
     while time.time() - t0 < timeout:
         w = _window(uia)
         if w is not None:
+            seen_window = True
+            if not restored:
+                restored = _restore(w)       # a minimized app shows no page to find Launch on
             els, nodes = _elements(uia, w)
             if len(nodes) > 20:          # the app's page content shows once accessibility has woken up
+                seen_page = True
                 i = find_launch_index(nodes, replay_file)
                 if i is not None:
+                    _scroll_into_view(els[i])
                     pat = els[i].GetCurrentPattern(INVOKE_PATTERN)
                     if pat:
                         pat.QueryInterface(U.IUIAutomationInvokePattern).Invoke()
                         return True
-                elif not opened_replays:
+                elif replays_at is None or time.time() - replays_at > 15:
+                    # open (or reopen: the app may have been on another page or a dialog) the Replays page
                     link = next((k for k, (n, t) in enumerate(nodes) if n == "Replays" and t.endswith("Hyperlink")),
                                 None)
                     if link is not None:
                         pat = els[link].GetCurrentPattern(INVOKE_PATTERN)
                         if pat:
                             pat.QueryInterface(U.IUIAutomationInvokePattern).Invoke()
-                            opened_replays = True
+                            replays_at = time.time()
         time.sleep(2)
+    if not seen_window:
+        say("Couldn't press Launch for you: the iRacing app's window didn't appear (is it signed in?).")
+    elif not seen_page:
+        say("Couldn't press Launch for you: the iRacing app showed no page to work with (a sign-in or update "
+            "screen, or it's still starting).")
+    elif replays_at is None:
+        say("Couldn't press Launch for you: the iRacing app's Replays page couldn't be opened.")
+    else:
+        say(f"Couldn't press Launch for you: {replay_file} isn't in the iRacing app's Replays list.")
     return False
+
+
+WINDOW_PATTERN, SCROLL_ITEM_PATTERN = 10009, 10017
+
+
+def _restore(w):
+    """Un-minimize the app's window. True once done or not needed."""
+    try:
+        from comtypes.gen import UIAutomationClient as U
+        pat = w.GetCurrentPattern(WINDOW_PATTERN)
+        if not pat:
+            return True
+        wp = pat.QueryInterface(U.IUIAutomationWindowPattern)
+        if wp.CurrentWindowVisualState == 2:            # minimized
+            wp.SetWindowVisualState(0)                   # normal
+            time.sleep(1.5)
+        return True
+    except Exception:
+        return True
+
+
+def _scroll_into_view(el):
+    try:
+        from comtypes.gen import UIAutomationClient as U
+        pat = el.GetCurrentPattern(SCROLL_ITEM_PATTERN)
+        if pat:
+            pat.QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+    except Exception:
+        pass
 
 
 # ---------- UI Automation (Windows only) ----------

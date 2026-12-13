@@ -4,6 +4,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -1872,6 +1873,14 @@ class App(ctk.CTk):
         self.status.configure(text=text, text_color=HOT if bad else TEXT)
 
     def log(self, msg):
+        try:        # kept in a file too, so a problem can be looked at after the app is closed
+            f = engine.APPDATA / "app.log"
+            if f.exists() and f.stat().st_size > 1_000_000:
+                f.replace(f.with_suffix(".old.log"))
+            with open(f, "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg + "\n")
+        except OSError:
+            pass
         self.logbox.configure(state="normal")
         self.logbox.insert("end", msg + "\n")
         self.logbox.see("end")
@@ -1964,6 +1973,7 @@ class App(ctk.CTk):
         return True
 
     def start(self):
+        self._launch_why = None
         if getattr(self, "sweep_busy", False):
             messagebox.showinfo("A sweep is running", "Stop the sweep on the Sweep page first.")
             return
@@ -2062,9 +2072,13 @@ class App(ctk.CTk):
                     self.overlay.status(s)
                 if "msg" in s:
                     self.log(f"[{s.get('time', '')}] {s['msg']}" if s.get("time") else s["msg"])
+                    if s["msg"].startswith("Couldn't press Launch for you"):
+                        self._launch_why = s["msg"].split(": ", 1)[-1].rstrip(".")
                     for needle, p, text in self.STAGES:
                         if needle in s["msg"]:
                             self.set_progress(p)
+                            if text and needle == "Open iRacing" and getattr(self, "_launch_why", None):
+                                text = f"{text} (Couldn't do it for you: {self._launch_why}.)"
                             if text:
                                 self.set_status(text)
                     if s["msg"].startswith(("Problem", "Stopped")):
