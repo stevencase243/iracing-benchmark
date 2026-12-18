@@ -65,6 +65,30 @@ def _ui_running():
     return UI_EXE.lower() in out.lower()
 
 
+UPDATER_EXE = "iRacingUpdater.exe"
+
+
+def updating():
+    """While iRacing's updater runs: its window title ("40% Installed - iRacing.com Updater"), else None."""
+    try:
+        out = subprocess.run(["tasklist", "/v", "/fo", "csv", "/nh", "/fi", f"IMAGENAME eq {UPDATER_EXE}"],
+                             capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+    except OSError:
+        return None
+    for line in out.splitlines():
+        cols = [c.strip('"') for c in line.split('","')]
+        if cols and cols[0].lower() == UPDATER_EXE.lower():
+            title = cols[-1].strip('"')
+            return title if title and title != "N/A" else "iRacing.com Updater"
+    return None
+
+
+def update_text(title):
+    """'iRacing is updating (52% installed).' from the updater's window title."""
+    m = re.search(r"(\d+%\s*\w+)", title or "")
+    return f"iRacing is updating ({m.group(1).lower()})." if m else "iRacing is updating."
+
+
 COLD_START_S = 240.0     # starting the iRacing app and signing in can take minutes
 
 
@@ -87,6 +111,9 @@ def press_launch(replay_file, timeout=60.0, say=print):
     t0 = time.time()
     replays_at, seen_window, seen_page, restored = None, False, False, False
     while time.time() - t0 < timeout:
+        if updating():          # iRacing closed its app to update: the caller waits, then asks again
+            say("Couldn't press Launch for you yet: " + update_text(updating()))
+            return False
         w = _window(uia)
         if w is not None:
             seen_window = True

@@ -20,3 +20,10 @@ def tmp_appdata(monkeypatch, tmp_path):
     except ImportError:
         pass
     return app
+
+
+@pytest.fixture(autouse=True)
+def no_real_iracing_update(monkeypatch):
+    """Tests never see the real iRacing updater (it may be running on this PC)."""
+    from irbench import launcher
+    monkeypatch.setattr(launcher, "updating", lambda: None)

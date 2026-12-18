@@ -606,12 +606,38 @@ class Run:
                 self.say(f"Couldn't press Launch for you ({e}).")
                 return False
 
+        def wait_for_update():
+            """iRacing's updater is running: wait (Stop still works) until it's done. True if it ran."""
+            from . import launcher as launcher_mod
+            title, said, t_up = launcher_mod.updating(), None, time.time()
+            if not title:
+                return False
+            while title:
+                self.check()
+                text = launcher_mod.update_text(title)
+                if text != said:
+                    self.say(f"{text} The test carries on by itself when it's done.", waiting=True,
+                             scene=self.scene["title"])
+                    said = text
+                if time.time() - t_up > 90 * 60:
+                    raise BenchError("iRacing's update didn't finish within 90 minutes.")
+                time.sleep(3)
+                title = launcher_mod.updating()
+            self.say("iRacing finished updating.")
+            time.sleep(5)       # the updater may start the iRacing app again
+            return True
+
+        if self.launcher is not None:
+            wait_for_update()
         auto, tries = self.launcher is not None, 0
         if auto:
             self.say(f"Launching {name} in the iRacing app for you...", waiting=True, scene=self.scene["title"],
                      vr=self.vr)
             tries, t_launch = 1, time.time()
             auto = launch()
+            while not auto and wait_for_update():       # an update started while it looked for Launch
+                t_launch = time.time()
+                auto = launch()
         if not auto:
             prompt()
         t0 = time.time()
@@ -620,6 +646,14 @@ class Run:
             self.check()
             if time.time() - t0 > 20 * 60:
                 raise BenchError("The replay wasn't opened within 20 minutes.")
+            if not loading and wait_for_update():
+                # Launch asked iRacing to update first: the wait doesn't count, and Launch is pressed again
+                t0 = time.time()
+                if self.launcher is not None:
+                    t_launch, auto = time.time(), launch()
+                    if not auto:
+                        prompt()
+                continue
             if auto and not loading and not sim_running() and time.time() - t_launch > 45:
                 # Launch was pressed but the sim never started: press it once more, then hand over to the person
                 auto = False
