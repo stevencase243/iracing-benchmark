@@ -22,8 +22,9 @@ from . import engine, presets, scenes
 
 
 def main(argv):
-    if not argv:
+    if not argv or argv == ["--new-user"]:
         from . import gui
+        gui.PREVIEW_NEW = bool(argv)      # see the app as a new user would (nothing saved is changed)
         return gui.main()
     a = list(argv)
 

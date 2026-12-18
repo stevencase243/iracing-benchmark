@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import sysinfo
 
-GUIDE = r"""# iRacing Benchmark: analysis bundle
+GUIDE_TEXT = r"""# iRacing Benchmark: analysis bundle
 
 This zip holds everything recorded during one benchmark run. Give the whole zip to an AI assistant with a
 prompt like the one at the end, or read it yourself.
@@ -76,11 +76,114 @@ prompt like the one at the end, or read it yourself.
    DVR), Defender scanning iRacing's folders, startup apps.
 
 ## Prompt to use
-> Attached is an iRacing benchmark analysis bundle. Read ANALYSIS_GUIDE.md first. Then tell me: is my PC
-> CPU or GPU bound in this test; what is limiting fps, with the numbers that show it; any problems
-> (throttling, video memory, stutter and where on track, driver latency, background apps, Windows
-> settings); and a ranked list of changes to try, each with the fps you'd expect and how to undo it.
+{prompt}
 """
+
+
+PROMPT = ("Attached is my iRacing benchmark result (a zip). Read ANALYSIS_GUIDE.md in it first. Then tell me: is "
+          "my PC held back by the CPU or the graphics card in this test, and what shows it; any problems you see "
+          "(throttling, video memory, stutter and where on track, background apps, Windows settings); and a short "
+          "ranked list of changes to try, each with the fps you'd expect. I'm not very technical: explain it "
+          "simply, and for each change say exactly where to find it (the name in iRacing's Options > Graphics, "
+          "or in Windows) and how to undo it.")
+
+GUIDE = GUIDE_TEXT.replace("{prompt}", "> " + PROMPT)
+
+SWEEP_PROMPT = ("Attached is my iRacing benchmark sweep (a zip): the app tested my graphics settings one at a time. "
+                "Read SWEEP_GUIDE.md in it first. Then tell me: what holds my PC back (CPU or graphics card); which "
+                "settings cost me the most fps and which are nearly free; and the best settings for me in three "
+                "versions (most fps, a balance, best looks), each with the fps you'd expect. I'm not very "
+                "technical: explain it simply, and give each change with its name in iRacing's Options > Graphics.")
+
+SWEEP_GUIDE = r"""# iRacing Benchmark: sweep bundle
+
+A sweep runs the benchmark replay many times. Each test changes one graphics setting from the user's own
+settings (the baseline), so the difference shows what that setting costs on this PC. The baseline is run again
+every few tests to measure how much the result moves by itself (noise).
+
+## Files
+| File | What it is |
+|---|---|
+| `profile.json` | The sweep's answer. `baseline` = the user's own settings and their fps, CPU and GPU time per frame. `costs` = for each setting and value tested: `d_fps` (fps change), `d_low1` (1% low change), `d_cpu_ms` / `d_gpu_ms` / `d_work_ms` (change in time per frame, ms; negative is faster), `d_vram_mb`. `noise_ms` = how much a repeated baseline moved. `apps` = background apps during the sweep. |
+| `tests/NN_*.json` | Every test's own result: the settings used (`settings`), `variant` (what was changed), score, per-pass numbers, PC and Windows details. |
+| `baseline/` | The full raw logs of the first baseline test (PresentMon frames, iRacing telemetry, Windows counters, processes, GPU). Its own `ANALYSIS_GUIDE.md` explains each file. |
+
+## How to read it
+- Changes smaller than about 2 x `noise_ms` (or about 1 fps) are within noise: treat them as free.
+- The PC is CPU bound when baseline `cpu_ms` is above `gpu_ms`; then settings with a big `d_cpu_ms` matter
+  and graphics-card settings (resolution, anti-aliasing) barely do. The other way round when GPU bound.
+- Costs are measured one at a time from the baseline. Several changes together add up roughly but not exactly,
+  and the frame time is set by the slower of CPU and GPU.
+- Screen space reflections show puddles in the rain: keep them on (Low is fine) for rain races.
+
+## Prompt to use
+> """ + SWEEP_PROMPT + "\n"
+
+
+def for_ai_folder():
+    """Where files for an AI go: a plain folder in Documents, easy to find from a browser's upload dialog."""
+    from .inifile import _known_documents
+    d = (_known_documents() or Path.home() / "Documents") / "iRacing Benchmark"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def run_for_ai(result):
+    """The run's analysis zip, copied to the easy folder. Returns the copy's path, or None if there is no zip."""
+    import shutil
+    if not result.get("_file"):
+        return None
+    src = Path(result["_file"]).with_suffix(".zip")
+    if not src.exists():
+        return None
+    out = for_ai_folder() / f"iRacing benchmark {src.stem}.zip"
+    shutil.copyfile(src, out)
+    return out
+
+
+def sweep_runs(sweep_id, results_dir):
+    """[(result, json path)] of every saved test of one sweep, oldest first."""
+    out = []
+    for f in sorted(Path(results_dir).glob("*.json")):
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(r, dict) and r.get("sweep") == sweep_id:
+            out.append((r, f))
+    return out
+
+
+def _safe(text):
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in str(text))[:50].strip("_")
+
+
+def write_sweep(path, sweep_dir, results_dir):
+    """One zip for a whole sweep: its profile, every test's result and the first baseline's raw logs."""
+    sweep_dir = Path(sweep_dir)
+    runs = sweep_runs(sweep_dir.name, results_dir)
+    path = Path(path)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("SWEEP_GUIDE.md", SWEEP_GUIDE)
+        for name in ("profile.json", "state.json"):
+            if (sweep_dir / name).exists():
+                z.write(sweep_dir / name, name)
+        base = None
+        for i, (r, f) in enumerate(runs, 1):
+            v = r.get("variant") or {}
+            z.writestr(f"tests/{i:02d}_{_safe(v.get('label') or v.get('id') or 'test')}.json", json.dumps(r, indent=1))
+            if base is None and v.get("kind") == "baseline" and f.with_suffix(".zip").exists():
+                base = f.with_suffix(".zip")
+        if base is not None:
+            with zipfile.ZipFile(base) as b:
+                for n in b.namelist():
+                    z.writestr("baseline/" + n, b.read(n))
+    return path
+
+
+def sweep_for_ai(sweep_id, sweeps_dir, results_dir):
+    return write_sweep(for_ai_folder() / f"iRacing benchmark sweep {sweep_id}.zip", Path(sweeps_dir) / sweep_id,
+                       results_dir)
 
 
 def write(path, result, work, user_ini, ini_path, applied_ini):

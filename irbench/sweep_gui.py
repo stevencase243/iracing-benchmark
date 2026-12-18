@@ -458,6 +458,9 @@ class SweepPage:
         todo = [r for r in runs if not r.get("_submitted")]
         row = ctk.CTkFrame(self.right, fg_color="transparent")
         row.pack(fill="x", padx=16, pady=(10, 4))
+        ctk.CTkButton(row, text="Ask an AI about this sweep", height=32, font=G.font(12, "bold"), fg_color=G.ACCENT,
+                      hover_color=G.ACCENT_HOVER, text_color="#ffffff",
+                      command=lambda: self.ask_ai(profile)).pack(side="right")
         self.sub_btn = ctk.CTkButton(row, height=32, font=G.font(12, "bold"), fg_color=G.CARD2, hover_color=G.LINE,
                                      text_color=G.TEXT, command=lambda: self.submit_all(profile))
         self.sub_btn.pack(side="left")
@@ -469,6 +472,12 @@ class SweepPage:
                                     else f"{len(runs) - len(todo)} already submitted.")
         else:
             self.sub_btn.configure(text=f"All {len(runs)} runs submitted ✓", state="disabled")
+
+    def ask_ai(self, profile):
+        """The whole sweep as one file for an AI chat."""
+        from . import bundle, engine, sweep
+        self.G.AskAIWindow(self.app, "sweep",
+                           lambda: bundle.sweep_for_ai(profile.get("sweep", ""), sweep.SWEEPS, engine.RESULTS))
 
     def submit_all(self, profile):
         from . import account, upload

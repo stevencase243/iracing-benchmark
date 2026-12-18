@@ -14,7 +14,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from . import account, charts, engine, estimate, inifile, login, options, presets, scenes, timeline, upload
-from . import cputemp, journey, score, update
+from . import bundle, cputemp, journey, score, update
 from .hotkey import LABEL as STOP_KEY, StopKey
 from .overlay import Overlay
 from . import screen_tiles
@@ -244,6 +244,8 @@ class App(ctk.CTk):
     def __init__(self):
         ctk.set_appearance_mode("dark")
         super().__init__(fg_color=BG)
+        self.started_at = time.time()
+        self.pv = {}            # --new-user: steps done in this session only
         self.title(f"iRacing Benchmark {engine.__version__}")
         self.geometry("1400x900")
         self.minsize(1240, 780)
@@ -286,7 +288,9 @@ class App(ctk.CTk):
         threading.Thread(target=estimate.load_data, daemon=True).start()     # newer estimate figures, if any
         threading.Thread(target=self.check_update, daemon=True).start()
         threading.Thread(target=self.check_whats_new, daemon=True).start()
-        if not account.load().get("onboarded") and not history():
+        if PREVIEW_NEW:
+            self.title(self.title() + "  (preview: new user)")
+        if PREVIEW_NEW or (not account.load().get("onboarded") and not history()):
             self.after(900, lambda: WelcomeWindow(self))
 
     # ---------- updates ----------
@@ -582,6 +586,16 @@ class App(ctk.CTk):
     def journey_state(self):
         runs = history()
         a = account.load()
+        if PREVIEW_NEW:     # as if new: only what's done since the app started counts
+            runs = [r for r in runs if Path(r.get("_file", "")).exists()
+                    and Path(r["_file"]).stat().st_mtime > self.started_at]
+            a = {"screen_set": self.pv.get("screen_set"), "improved": self.pv.get("improved"),
+                 "retest_due": self.pv.get("retest_due")}
+            return {"signed_in": bool((account.discord() or {}).get("token")), "screen_set": a["screen_set"],
+                    "runs": len(runs), "mine_runs": sum(1 for r in runs if is_mine(r)),
+                    "improved": a["improved"], "retest_due": a["retest_due"],
+                    "submitted": any(r.get("_submitted") for r in runs),
+                    "who": limited_by(runs[0]) if runs else "–"}
         return {"signed_in": bool((account.discord() or {}).get("token")), "screen_set": a.get("screen_set"),
                 "runs": len(runs), "mine_runs": sum(1 for r in runs if is_mine(r)),
                 "improved": a.get("improved") or bool(estimate.saved_profiles()),
@@ -657,6 +671,7 @@ class App(ctk.CTk):
         elif key == "screen":
             self.flash(self.mode_menu)
             account.save(screen_set=True)
+            self.pv["screen_set"] = True
             self.show_steps()
         elif key == "bench":
             self.ready_mine()
@@ -1349,8 +1364,8 @@ class App(ctk.CTk):
         bt.grid_columnconfigure((0, 1, 2), weight=1, uniform="bt")
         ctk.CTkButton(bt, text="History", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                       text_color=TEXT, command=lambda: HistoryWindow(self)).grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        ctk.CTkButton(bt, text="Analysis files", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
-                      text_color=TEXT, command=self.open_run_files).grid(row=0, column=1, sticky="ew", padx=4)
+        ctk.CTkButton(bt, text="Ask an AI", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=self.ask_ai).grid(row=0, column=1, sticky="ew", padx=4)
         ctk.CTkButton(bt, text="Run again", height=40, font=font(13, "bold"), fg_color=CARD2, hover_color=LINE,
                       text_color=TEXT, command=self.run_again).grid(row=0, column=2, sticky="ew", padx=(4, 0))
         self.submit_btn = ctk.CTkButton(bt, text="Submit to leaderboard", height=40, font=font(14, "bold"), fg_color=BLUE,
@@ -2091,6 +2106,7 @@ class App(ctk.CTk):
                     self.auto_submit(s["result"])
                     if is_mine(s["result"]):
                         account.save(retest_due=False)
+                        self.pv["retest_due"] = False
                     self.load_estimator()
                     self.show_presets()
                     self.go("Results")
@@ -2295,6 +2311,7 @@ class App(ctk.CTk):
             return False
         self.log(f"Changed {len(changes)} of your iRacing settings. Backup: {backup}")
         account.save(improved=True, retest_due=True)
+        self.pv.update(improved=True, retest_due=True)
         self.set_status("Your iRacing settings were changed. Undo is below.")
         self.show_undo()
         self.refresh_own(say=False)
@@ -2381,6 +2398,15 @@ class App(ctk.CTk):
             subprocess.Popen(["explorer", "/select,", str(z)])
         else:
             self.open_results()
+
+    def ask_ai(self):
+        """The shown run as one file in Documents, with the question to paste, ready for an AI chat."""
+        r = self.result or {}
+        if not r.get("_file") or not Path(r["_file"]).with_suffix(".zip").exists():
+            messagebox.showinfo("Ask an AI", "This run has no analysis file (it's saved with every run since "
+                                "version 0.4). Run the benchmark again and try once it's done.")
+            return
+        AskAIWindow(self, "run", lambda: bundle.run_for_ai(r))
 
     def submit(self):
         if not self.result:
@@ -2748,7 +2774,7 @@ class WelcomeWindow(ctk.CTkToplevel):
         super().__init__(app, fg_color=BG)
         self.app = app
         self.title("Welcome")
-        self.geometry("600x470")
+        self.geometry("600x520")
         self.resizable(False, False)
         self.transient(app)
         self.after(100, self.lift)
@@ -2778,7 +2804,11 @@ class WelcomeWindow(ctk.CTkToplevel):
             self.head(1, "Welcome to iRacing Benchmark", "Three quick steps and you're ready for your first run.")
             for t in ("Measures your fps on the same hard replay as everyone else: 60 cars, night, rain.",
                       "Tells you what holds your PC back and what to change for more fps or better looks.",
-                      "Changes nothing for good: your own iRacing settings are put back after every test."):
+                      "You just press Run and leave the PC alone for about 5 minutes. The app opens the replay in "
+                      "iRacing for you, then only watches: it reads your frame times and doesn't click anything else.",
+                      "Changes nothing for good: your own iRacing settings are put back after every test.",
+                      "At the end you can hand everything to an AI chat (ChatGPT, Claude...) in one file and ask it "
+                      "what to change."):
                 ctk.CTkLabel(self.body, text="•  " + t, font=font(13), text_color=TEXT, wraplength=530,
                              justify="left").pack(anchor="w", pady=(0, 8))
             self.buttons("Get started  ›", lambda: self.page(2))
@@ -2822,6 +2852,7 @@ class WelcomeWindow(ctk.CTkToplevel):
             a.mode_changed(label)
             a.pick_preset(presets.MINE)
         account.save(onboarded=True, screen_set=True)
+        a.pv["screen_set"] = True
         self.destroy()
         a.go("Home")
         a.flash(a.run_btn)
@@ -2830,6 +2861,103 @@ class WelcomeWindow(ctk.CTkToplevel):
         account.save(onboarded=True)
         self.destroy()
         self.app.go("Home")
+
+
+PREVIEW_NEW = False     # --new-user: the welcome guide and steps as a first-time user sees them
+
+AI_CHATS = [("ChatGPT", "https://chatgpt.com/"), ("Claude", "https://claude.ai/new"),
+            ("Gemini", "https://gemini.google.com/app")]
+
+
+class AskAIWindow(ctk.CTkToplevel):
+    """Hand a run or a sweep to an AI chat: one file in Documents\\iRacing Benchmark, the question copied, and the
+    three things to do, in order."""
+
+    def __init__(self, app, kind, make):
+        super().__init__(app, fg_color=BG)
+        self.app, self.kind = app, kind
+        self.prompt = bundle.SWEEP_PROMPT if kind == "sweep" else bundle.PROMPT
+        self.title("Ask an AI")
+        self.geometry("620x500")
+        self.resizable(False, False)
+        self.transient(app)
+        self.after(100, self.lift)
+        self.body = ctk.CTkFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True, padx=28, pady=22)
+        ctk.CTkLabel(self.body, text="Ask an AI what to change", font=font(24, "bold"), text_color=TEXT).pack(anchor="w")
+        what = "this sweep" if kind == "sweep" else "this run"
+        ctk.CTkLabel(self.body, text=f"Everything the app recorded for {what} goes in one file. An AI chat can read "
+                     "it and tell you in plain words what holds your PC back and what to change.", font=font(13),
+                     text_color=MUTED, wraplength=560, justify="left").pack(anchor="w", pady=(4, 14))
+        self.status = ctk.CTkLabel(self.body, text="Making the file...", font=font(13), text_color=MUTED)
+        self.status.pack(anchor="w")
+        self.path = None
+        self.after(60, lambda: self.build(make))
+
+    def step(self, n, title):
+        f = ctk.CTkFrame(self.body, fg_color=CARD, corner_radius=12)
+        f.pack(fill="x", pady=(0, 10))
+        head = ctk.CTkFrame(f, fg_color="transparent")
+        head.pack(fill="x", padx=14, pady=(10, 0))
+        ctk.CTkLabel(head, text=str(n), font=font(14, "bold"), text_color="#ffffff", fg_color=ACCENT, width=26,
+                     height=26, corner_radius=13).pack(side="left")
+        ctk.CTkLabel(head, text=title, font=font(14, "bold"), text_color=TEXT).pack(side="left", padx=10)
+        inner = ctk.CTkFrame(f, fg_color="transparent")
+        inner.pack(fill="x", padx=(50, 14), pady=(4, 12))
+        return inner
+
+    def build(self, make):
+        try:
+            self.path = make()
+        except Exception as e:
+            self.status.configure(text=f"Couldn't make the file: {e}", text_color=BAD)
+            return
+        if not self.path:
+            self.status.configure(text="There's nothing recorded to put in the file.", text_color=BAD)
+            return
+        self.status.destroy()
+        self.copy(quiet=True)
+        p = Path(self.path)
+        s1 = self.step(1, "Your file is ready")
+        ctk.CTkLabel(s1, text=f"{p.name}  ({max(1, p.stat().st_size // 1024):,} KB)\nin Documents\\{p.parent.name}",
+                     font=font(12), text_color=MUTED, justify="left", wraplength=370).pack(side="left")
+        ctk.CTkButton(s1, text="Show file", width=110, height=32, font=font(12, "bold"), fg_color=CARD2,
+                      hover_color=LINE, text_color=TEXT, command=self.show).pack(side="right")
+        s2 = self.step(2, "Open an AI chat in your browser")
+        for name, url in AI_CHATS:
+            ctk.CTkButton(s2, text=name, width=110, height=32, font=font(12, "bold"), fg_color=CARD2,
+                          hover_color=LINE, text_color=TEXT,
+                          command=lambda u=url: webbrowser.open(u)).pack(side="left", padx=(0, 8))
+        s3 = self.step(3, "Drag the file into the chat, paste the question, send")
+        ctk.CTkLabel(s3, text="The question is already copied: click in the chat's message box and press Ctrl+V.",
+                     font=font(12), text_color=MUTED, wraplength=480, justify="left").pack(anchor="w")
+        row = ctk.CTkFrame(s3, fg_color="transparent")
+        row.pack(fill="x", pady=(6, 0))
+        self.copy_btn = ctk.CTkButton(row, text="Copy the question again", width=190, height=32, font=font(12, "bold"),
+                                      fg_color=CARD2, hover_color=LINE, text_color=TEXT, command=self.copy)
+        self.copy_btn.pack(side="left")
+        see = ctk.CTkLabel(row, text="See the question", font=font(12, "bold"), text_color=MUTED, cursor="hand2")
+        see.pack(side="left", padx=12)
+        see.bind("<Button-1>", lambda e: messagebox.showinfo("The question", self.prompt, parent=self))
+        bottom = ctk.CTkFrame(self.body, fg_color="transparent")
+        bottom.pack(side="bottom", fill="x")
+        ctk.CTkButton(bottom, text="Done", height=40, width=120, font=font(14, "bold"), fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.destroy).pack(side="right")
+        ctk.CTkLabel(bottom, text="The file stays on your PC until you upload it. It holds your hardware, settings\n"
+                     "and the names of apps that were running; no passwords or personal files.", font=font(11),
+                     text_color=DIM, justify="left").pack(side="left")
+        self.app.log(f"File for an AI: {p}")
+
+    def copy(self, quiet=False):
+        self.clipboard_clear()
+        self.clipboard_append(self.prompt)
+        if not quiet:
+            self.copy_btn.configure(text="Copied ✓")
+            self.after(1500, lambda: self.copy_btn.winfo_exists() and self.copy_btn.configure(
+                text="Copy the question again"))
+
+    def show(self):
+        subprocess.Popen(["explorer", "/select,", str(self.path)])
 
 
 class WhatsNewWindow(ctk.CTkToplevel):
