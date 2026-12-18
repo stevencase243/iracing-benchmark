@@ -2828,22 +2828,30 @@ class WelcomeWindow(ctk.CTkToplevel):
                              text_color=DIM).pack(anchor="w", pady=(6, 0))
                 self.buttons("Next  ›", lambda: self.page(3), "Back", lambda: self.page(1))
         else:
-            self.head(3, "Which screens do you race on?", "Your first run tests your own settings on your own "
-                      "screens: that's what the app needs to tell you what to change.")
+            self.head(3, "Monitors or VR?", "Your first test runs on the screens you race on.")
             own = engine.screen_setup()
             labels = {k: l for l, k in self.app.MODES.items()}
-            opts = []
             if own and own in labels and engine.standard_fits(own):
-                opts.append((own, f"{engine.STANDARDS[own][0]} (found on this PC)"))
-            opts += [("mine", "My screens, as they're set in iRacing"), ("vr", "VR headset")]
-            for key, text in opts:
-                ctk.CTkButton(self.body, text=text, height=44, anchor="w", font=font(14, "bold"), fg_color=CARD2,
-                              hover_color=LINE, text_color=TEXT, border_width=2,
-                              border_color=ACCENT if key == opts[0][0] else CARD2,
-                              command=lambda k=key: self.finish(labels.get(k))).pack(fill="x", pady=(0, 8))
-            ctk.CTkLabel(self.body, text="The standard tests for comparing with others stay on Home.",
-                         font=font(11), text_color=DIM).pack(anchor="w")
-            self.buttons("Done  ›", lambda: self.finish(labels.get(opts[0][0])), "Back", lambda: self.page(2))
+                mon_key, mon_sub = own, f"We found {engine.STANDARDS[own][0]} on this PC."
+            else:
+                mon_key, mon_sub = "mine", "However your screens are set up in iRacing."
+            for key, title, sub in (( mon_key, "Monitors", mon_sub),
+                                    ("vr", "VR headset", "Put the headset on before you press Run.")):
+                card = ctk.CTkFrame(self.body, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2,
+                                    cursor="hand2")
+                card.pack(fill="x", pady=(0, 10))
+                t = ctk.CTkLabel(card, text=title, font=font(16, "bold"), text_color=TEXT, cursor="hand2")
+                t.pack(anchor="w", padx=16, pady=(12, 0))
+                d = ctk.CTkLabel(card, text=sub, font=font(12), text_color=MUTED, cursor="hand2")
+                d.pack(anchor="w", padx=16, pady=(0, 12))
+                for w in (card, t, d):
+                    w.bind("<Button-1>", lambda e, k=key: self.finish(labels.get(k)))
+                    w.bind("<Enter>", lambda e, c=card: c.configure(border_color=ACCENT))
+                    w.bind("<Leave>", lambda e, c=card: c.configure(border_color=CARD2))
+            row = ctk.CTkFrame(self.body, fg_color="transparent")
+            row.pack(side="bottom", fill="x")
+            ctk.CTkButton(row, text="Back", height=40, width=110, font=font(13), fg_color=CARD2, hover_color=LINE,
+                          text_color=TEXT, command=lambda: self.page(2)).pack(side="right")
 
     def finish(self, label):
         a = self.app
