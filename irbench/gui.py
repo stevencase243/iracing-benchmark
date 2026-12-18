@@ -872,21 +872,18 @@ class App(ctk.CTk):
         self.preset_rows = {}
         for p in presets.all_presets() + [presets.mine()]:
             self.preset_rows[p["key"]] = self.preset_row(right, p)
+        self.sweep_picked = False
+        self.sweep_row = self.sweep_preset_row(right)
         self.kind = tk.Label(right, text="", font=tkfont(11), fg=MUTED, bg=CARD, anchor="w", justify="left",
                              wraplength=_px(380), cursor="hand2")
         self.kind.pack(fill="x", padx=_px(22), pady=(_px(2), 0))
         self.kind.bind("<Button-1>", lambda e: self.go("Test settings"))
         runrow = tk.Frame(right, bg=CARD)            # Run and Stop share a row, so the panel fits a small window
-        runrow.pack(fill="x", padx=_px(22), pady=(_px(12), 0))
+        runrow.pack(fill="x", padx=_px(22), pady=(_px(8), 0))
         self.stop_btn = ctk.CTkButton(runrow, text="Stop\n" + STOP_KEY, width=110, height=52, font=font(11),
                                       fg_color=CARD2, hover_color=LINE, text_color=MUTED, state="disabled",
                                       command=self.stop, corner_radius=10)
-        # the long hands-off measurement sits beside the quick run; Stop takes its place while a run goes
-        self.sweep_home_btn = ctk.CTkButton(runrow, text="Full sweep\nabout 3 h", width=120, height=52,
-                                            font=font(12, "bold"), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
-                                            command=self.home_sweep, corner_radius=10)
-        self.sweep_home_btn.pack(side="right", padx=(_px(8), 0))
-        self.stop_btn.pack_forget()
+        self.stop_btn.pack(side="right", padx=(_px(8), 0))
         self.run_btn = ctk.CTkButton(runrow, text="▶  Run Medium", height=52, corner_radius=10, font=font(17, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.start)
         self.run_btn.pack(side="left", fill="x", expand=True)
@@ -894,7 +891,7 @@ class App(ctk.CTk):
         self.overlay_sw = ctk.CTkSwitch(right, text="Show overlay with progress and PC stats", variable=self.overlay_var,
                       font=font(12), text_color=MUTED, progress_color=ACCENT, switch_width=36, switch_height=18,
                       fg_color=LINE, bg_color=CARD)
-        self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(10), 0))
+        self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(6), 0))
         self.status_box = status_box = tk.Frame(right, bg=CARD)          # grows with the message
         status_box.pack(fill="x", padx=_px(22), pady=(_px(8), _px(4)))
         self.status = ctk.CTkLabel(status_box, text="Ready.", font=font(12, "bold"), text_color=TEXT, wraplength=370,
@@ -915,7 +912,7 @@ class App(ctk.CTk):
 
     def preset_row(self, parent, p):
         color = pcolor(p["name"], MUTED)
-        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=48)
+        row = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=10, border_width=2, border_color=CARD2, height=46)
         row.pack(fill="x", padx=_px(22), pady=(0, _px(4)))
         row.pack_propagate(False)
         inner = tk.Frame(row, bg=CARD2)
@@ -940,6 +937,40 @@ class App(ctk.CTk):
             w.bind("<Button-1>", lambda e, k=p["key"]: self.pick_preset(k))
             w.configure(cursor="hand2")
         return {"row": row, "fps": fps, "unit": unit, "sub": sub, "parts": parts, "name": p["name"]}
+
+    SWEEP_BG, SWEEP_ON = "#1d2233", "#26203a"
+
+    def sweep_preset_row(self, parent):
+        """Full sweep as the last 'preset': stands out, and Run then starts it."""
+        bg = self.SWEEP_BG
+        row = ctk.CTkFrame(parent, fg_color=bg, corner_radius=10, border_width=2, border_color=BLUE, height=50)
+        row.pack(fill="x", padx=_px(22), pady=(_px(2), _px(4)))
+        row.pack_propagate(False)
+        inner = tk.Frame(row, bg=bg)
+        inner.pack(fill="both", expand=True, padx=_px(14), pady=_px(2))
+        left = tk.Frame(inner, bg=bg)
+        left.pack(side="left")
+        name = tk.Label(left, text="Full sweep", font=tkfont(14, "bold"), fg=TEXT, bg=bg)
+        name.pack(anchor="w")
+        what = tk.Label(left, text="Measures every setting on your PC", font=tkfont(11), fg=MUTED, bg=bg)
+        what.pack(anchor="w")
+        r = tk.Frame(inner, bg=bg)
+        r.pack(side="right")
+        big = tk.Label(r, text="about 3 h", font=tkfont(17, "bold"), fg=TEXT, bg=bg)
+        big.pack(anchor="e")
+        sub = tk.Label(r, text="hands-off", font=tkfont(11), fg=MUTED, bg=bg)
+        sub.pack(anchor="e")
+        parts = (row, inner, left, name, what, r, big, sub)
+        for w in parts:
+            w.bind("<Button-1>", lambda e: self.pick_sweep())
+            w.configure(cursor="hand2")
+        return {"row": row, "parts": parts, "sub": sub}
+
+    def pick_sweep(self):
+        if self.run_obj or getattr(self, "sweep_busy", False):
+            return
+        self.sweep_picked = True
+        self.show_presets()
 
     def draw_scene_info(self):
         """Fill the two cards under the scene: what it tests, and your best run on it on each screen test."""
@@ -968,6 +999,7 @@ class App(ctk.CTk):
     def pick_preset(self, key):
         if self.run_obj:
             return
+        self.sweep_picked = False
         self.load_preset(key)
 
     def show_presets(self):
@@ -993,15 +1025,39 @@ class App(ctk.CTk):
                 w["fps"].configure(text="")
                 w["unit"].configure(text="")
                 w["sub"].configure(text="Not run yet")
-            on = key == self.base["key"]
+            on = key == self.base["key"] and not getattr(self, "sweep_picked", False)
             w["row"].configure(border_color=ACCENT if on else CARD2, fg_color="#241a16" if on else CARD2)
             for part in w["parts"][1:]:
                 part.configure(bg="#241a16" if on else CARD2)
+        sw = getattr(self, "sweep_row", None)
+        if sw:
+            on = getattr(self, "sweep_picked", False)
+            bg = self.SWEEP_ON if on else self.SWEEP_BG
+            sw["row"].configure(fg_color=bg, border_color=ACCENT if on else BLUE)
+            for part in sw["parts"][1:]:
+                part.configure(bg=bg)
+            p = estimate.latest_profile()
+            try:
+                import datetime
+                last = datetime.datetime.strptime(p["sweep"][:10], "%Y-%m-%d").strftime("%b %d").replace(" 0", " ")
+                sw["sub"].configure(text=f"hands-off · last {last}")
+            except (TypeError, KeyError, ValueError):
+                sw["sub"].configure(text="hands-off")
         n = self.n_changed()
+        # the note under the presets only when it says something the rows don't
+        quiet = getattr(self, "sweep_picked", False) or (self.base["key"] == presets.MINE and not n)
+        if quiet:
+            self.kind.pack_forget()
+        elif not self.kind.winfo_ismapped():
+            self.kind.pack(fill="x", padx=_px(22), pady=(_px(2), 0), before=self.run_btn.master)
+        if getattr(self, "sweep_picked", False):
+            if not self.run_obj:
+                self.run_btn.configure(text="▶  Start full sweep")
+            self.draw_scene_info()
+            return
         if self.base["key"] == presets.MINE:
-            self.kind.configure(text="Your own settings, read from your iRacing file (it's never changed)"
-                                     + (f", with {n} changed in Test settings" if n else "") +
-                                     ". Listed as Custom on the leaderboard.", fg=pcolor("My settings"))
+            self.kind.configure(text="Your own settings, as they are in iRacing (never changed)."
+                                     + (f" {n} changed in Test settings." if n else ""), fg=pcolor("My settings"))
         elif kind == "Custom":
             self.kind.configure(text=f"Custom: {n} setting{'s' if n != 1 else ''} changed from {self.base['name']} in "
                                      "Test settings. Listed as Custom on the leaderboard.", fg=ACCENT)
@@ -1993,6 +2049,8 @@ class App(ctk.CTk):
         return True
 
     def start(self):
+        if getattr(self, "sweep_picked", False):
+            return self.home_sweep()
         self._launch_why = None
         if getattr(self, "sweep_busy", False):
             messagebox.showinfo("A sweep is running", "Stop the sweep on the Sweep page first.")
@@ -2012,7 +2070,6 @@ class App(ctk.CTk):
         self.prog_box.pack(fill="x", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
         self.run_btn.configure(state="disabled", text="Running...")
         self.stop_btn.configure(state="normal")
-        self.running_ui(True)
         self.stop_key = StopKey(lambda: self.q.put({"hotkey": "stop"}))
         self.save_account()
         self.run_obj = engine.Run(self.current(), status=self.q.put,
@@ -2043,7 +2100,6 @@ class App(ctk.CTk):
             self.run_obj.stop_flag.set()
             self.set_status("Stopping and putting your settings back...")
             self.stop_btn.configure(state="disabled")
-            self.running_ui(False)
             self.q.put({"msg": "Stopping. Closing iRacing and putting your settings back...", "stopping": True})
 
     def poll(self):
@@ -2129,9 +2185,8 @@ class App(ctk.CTk):
                     self.run_btn.configure(state="normal")
                     self.show_presets()
                     self.stop_btn.configure(state="disabled")
-                    self.running_ui(False)
                     self.prog_box.pack_forget()
-                    self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
+                    self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(6), 0), before=self.status_box)
         except queue.Empty:
             pass
         self.after(200, self.poll)
@@ -2406,12 +2461,6 @@ class App(ctk.CTk):
             subprocess.Popen(["explorer", "/select,", str(z)])
         else:
             self.open_results()
-
-    def running_ui(self, on):
-        """While a run goes, Stop sits where the Full sweep button is."""
-        a, b = (self.sweep_home_btn, self.stop_btn) if on else (self.stop_btn, self.sweep_home_btn)
-        a.pack_forget()
-        b.pack(side="right", padx=(_px(8), 0), before=self.run_btn)
 
     def home_sweep(self):
         """Start a full sweep from Home on the scene and screens picked here."""
