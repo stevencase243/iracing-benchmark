@@ -881,7 +881,12 @@ class App(ctk.CTk):
         self.stop_btn = ctk.CTkButton(runrow, text="Stop\n" + STOP_KEY, width=110, height=52, font=font(11),
                                       fg_color=CARD2, hover_color=LINE, text_color=MUTED, state="disabled",
                                       command=self.stop, corner_radius=10)
-        self.stop_btn.pack(side="right", padx=(_px(8), 0))
+        # the long hands-off measurement sits beside the quick run; Stop takes its place while a run goes
+        self.sweep_home_btn = ctk.CTkButton(runrow, text="Full sweep\nabout 3 h", width=120, height=52,
+                                            font=font(12, "bold"), fg_color=CARD2, hover_color=LINE, text_color=TEXT,
+                                            command=self.home_sweep, corner_radius=10)
+        self.sweep_home_btn.pack(side="right", padx=(_px(8), 0))
+        self.stop_btn.pack_forget()
         self.run_btn = ctk.CTkButton(runrow, text="▶  Run Medium", height=52, corner_radius=10, font=font(17, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.start)
         self.run_btn.pack(side="left", fill="x", expand=True)
@@ -2007,6 +2012,7 @@ class App(ctk.CTk):
         self.prog_box.pack(fill="x", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
         self.run_btn.configure(state="disabled", text="Running...")
         self.stop_btn.configure(state="normal")
+        self.running_ui(True)
         self.stop_key = StopKey(lambda: self.q.put({"hotkey": "stop"}))
         self.save_account()
         self.run_obj = engine.Run(self.current(), status=self.q.put,
@@ -2037,6 +2043,7 @@ class App(ctk.CTk):
             self.run_obj.stop_flag.set()
             self.set_status("Stopping and putting your settings back...")
             self.stop_btn.configure(state="disabled")
+            self.running_ui(False)
             self.q.put({"msg": "Stopping. Closing iRacing and putting your settings back...", "stopping": True})
 
     def poll(self):
@@ -2122,6 +2129,7 @@ class App(ctk.CTk):
                     self.run_btn.configure(state="normal")
                     self.show_presets()
                     self.stop_btn.configure(state="disabled")
+                    self.running_ui(False)
                     self.prog_box.pack_forget()
                     self.overlay_sw.pack(anchor="w", padx=_px(22), pady=(_px(10), 0), before=self.status_box)
         except queue.Empty:
@@ -2398,6 +2406,35 @@ class App(ctk.CTk):
             subprocess.Popen(["explorer", "/select,", str(z)])
         else:
             self.open_results()
+
+    def running_ui(self, on):
+        """While a run goes, Stop sits where the Full sweep button is."""
+        a, b = (self.sweep_home_btn, self.stop_btn) if on else (self.stop_btn, self.sweep_home_btn)
+        a.pack_forget()
+        b.pack(side="right", padx=(_px(8), 0), before=self.run_btn)
+
+    def home_sweep(self):
+        """Start a full sweep from Home on the scene and screens picked here."""
+        from . import sweep_gui
+        if self.run_obj or getattr(self, "sweep_busy", False):
+            messagebox.showinfo("Already running", "Wait for the test that's running to finish first.")
+            return
+        sp = self.sweep_page
+        sp.kind_menu.set(dict(sweep_gui.SWEEP_KINDS)["full"])
+        if self.scene and self.scene.get("title"):
+            sp.scene_menu.set(self.scene["title"])
+        if self.mode_menu.get() in self.MODES:
+            sp.mode_pick.set(self.mode_menu.get())
+        sp.show_checklist()
+        checks = "\n".join("•  " + line for line in sweep_gui.checklist(sp.mode()))
+        if not messagebox.askyesno(
+                "Full sweep", f"{sweep_gui.finish_text(sweep_gui.HOURS['full'])}\n\nThe replay runs about 40 times, "
+                "one setting changed each time, so the app can measure what every setting costs on your PC. It's "
+                "hands-off: leave the PC alone. Your own settings are put back after every test.\n\n"
+                f"Before you start:\n{checks}\n\nStart the full sweep now?"):
+            return
+        self.go("Tune")
+        sp.start()
 
     def ask_ai(self):
         """The shown run as one file in Documents, with the question to paste, ready for an AI chat."""
