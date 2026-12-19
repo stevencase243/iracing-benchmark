@@ -23,7 +23,7 @@ from pathlib import Path
 from . import account, bundle, frames, irsdk, presets, scenes, sysinfo, sysmon, timeline
 from .inifile import DRIVE, REPLAY, Ini, copy_whole, default_path
 
-__version__ = "0.6.7"
+__version__ = "0.6.8"
 SIM = "iRacingSim64DX11.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "irbench"
 PRESENTMON = HERE / "PresentMon-2.6.1-x64.exe"
@@ -664,8 +664,17 @@ class Run:
                 if not auto:
                     prompt()
             if not loading and sim_running():          # the sim starts as soon as Launch is clicked
-                loading = True
+                loading, t_load, t_diag = True, time.time(), time.time()
                 self.say("Replay is loading in iRacing. Hands off from here.", loading=True)
+            if loading and time.time() - t_diag > 30:
+                t_diag = time.time()
+                why = self.replay_wait_reason()
+                self.say(f"Still waiting for the replay ({round(time.time() - t_load)} s): {why}")
+                if time.time() - t_load > 120 and why.startswith("can't read"):
+                    raise BenchError("iRacing is running, but the benchmark can't read its data (" + why + "), so it "
+                                     "can't control the replay. Close iRacing, make sure neither iRacing nor this app "
+                                     "is set to 'Run as administrator' differently from the other (right-click > "
+                                     "Properties > Compatibility), then try again. Report a problem sends us the details.")
             if loading and not self.vr and sim_in_vr():
                 # iRacing set to VR reads rendererDX11OpenXR.ini, not the monitor settings this test wrote
                 raise BenchError("iRacing started in VR, so it ignores this screen test's settings. In the iRacing "
@@ -696,10 +705,39 @@ class Run:
         self.say(f"Benchmark replay loaded: {self.replay['short']}.")
         self.wait(5)
 
+    @staticmethod
+    def replay_wait_reason():
+        """What the app sees while it waits for the replay, in a few words (for the log and the status line)."""
+        if not sim_running():
+            return "the sim isn't running"
+        v, info = irsdk.snapshot(("ReplayFrameNum",))
+        if v is None:
+            code = irsdk.LAST_ERROR["code"]
+            return f"can't read iRacing's data (Windows error {code})" if code not in (0, 2) else \
+                "iRacing's data isn't there yet"
+        if not info:
+            return "iRacing's data has no session info yet"
+        if irsdk.player(info)[1] is None:
+            return "no car to follow in the session yet"
+        if irsdk.cockpit_group(info) is None:
+            return "no cockpit camera in the session yet"
+        if not irsdk.live():
+            return "iRacing isn't updating its data (still loading?)"
+        return "nearly there"
+
     def to_start(self):
         irsdk.set_speed(0)
-        irsdk.seek(self.replay["start_frame"])
-        self.wait(3)
+        for attempt in range(3):
+            irsdk.seek(self.replay["start_frame"])
+            self.wait(3)
+            v, _ = irsdk.snapshot(("ReplayFrameNum",), want_info=False)
+            frame = (v or {}).get("ReplayFrameNum")
+            if frame is None or abs(frame - self.replay["start_frame"]) < 600:
+                break
+            self.say(f"The replay didn't jump back to the start (at frame {frame}); trying again...")
+        else:
+            raise BenchError("iRacing didn't follow the app's replay controls (it wouldn't jump back to the start). "
+                             "Close iRacing and run the test again. If it keeps happening, use Report a problem.")
         for _ in range(10):
             irsdk.broadcast(irsdk.CAM_SWITCH_NUM, self.car_num, self.cam_group, 0)
             self.wait(1)

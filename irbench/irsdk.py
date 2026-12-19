@@ -1,7 +1,6 @@
 """Minimal read-only access to iRacing's telemetry shared memory, plus the broadcast
 messages camera/replay tools use (camera switch, replay speed and position)."""
 import ctypes
-import mmap
 import re
 import struct
 
@@ -34,20 +33,79 @@ def seek(frame):
     broadcast(REPLAY_SET_PLAY_POSITION, 0, frame & 0xFFFF, (frame >> 16) & 0xFFFF)
 
 
+FILE_MAP_READ = 0x0004
+
+
+class _MBI(ctypes.Structure):
+    _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", ctypes.c_ulong),
+                ("PartitionId", ctypes.c_ushort), ("RegionSize", ctypes.c_size_t), ("State", ctypes.c_ulong),
+                ("Protect", ctypes.c_ulong), ("Type", ctypes.c_ulong)]
+
+
+kernel32.OpenFileMappingW.restype = ctypes.c_void_p
+kernel32.OpenFileMappingW.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+kernel32.MapViewOfFile.restype = ctypes.c_void_p
+kernel32.MapViewOfFile.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_size_t]
+kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+kernel32.VirtualQuery.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MBI), ctypes.c_size_t]
+LAST_ERROR = {"code": 0}       # why the shared memory couldn't be opened last time (0: not there / fine)
+
+
+class _View:
+    """iRacing's shared memory, opened read-only and only if the sim made it: never created here (an app that
+    created it first, as an administrator, could leave the sim unable to write its telemetry), and mapped
+    whole, whatever size this iRacing version makes it."""
+
+    def __init__(self):
+        self.h = self.addr = None
+        h = kernel32.OpenFileMappingW(FILE_MAP_READ, 0, MEMNAME)
+        if not h:
+            LAST_ERROR["code"] = ctypes.GetLastError()      # 2: not there (sim not running); 5: access denied
+            raise OSError(LAST_ERROR["code"], "iRacing shared memory not available")
+        self.h = h
+        addr = kernel32.MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0)
+        if not addr:
+            LAST_ERROR["code"] = ctypes.GetLastError()
+            kernel32.CloseHandle(h)
+            raise OSError(LAST_ERROR["code"], "iRacing shared memory not readable")
+        LAST_ERROR["code"] = 0
+        self.addr = addr
+        mbi = _MBI()
+        kernel32.VirtualQuery(addr, ctypes.byref(mbi), ctypes.sizeof(mbi))
+        self.size = mbi.RegionSize or 1164 * 1024
+        self.buf = (ctypes.c_char * self.size).from_address(addr)
+
+    def __getitem__(self, sl):
+        return self.buf[sl]
+
+    def close(self):
+        self.buf = None
+        if self.addr:
+            kernel32.UnmapViewOfFile(self.addr)
+        if self.h:
+            kernel32.CloseHandle(self.h)
+        self.addr = self.h = None
+
+
+def _open():
+    return _View()
+
+
 def snapshot(names=(), want_info=True):
     """Returns (values, session_info_yaml) or (None, None) when the sim isn't connected.
     names: var names, or (name, index) for array vars. Missing vars are left out."""
     try:
-        mm = mmap.mmap(-1, 1164 * 1024, MEMNAME, access=mmap.ACCESS_READ)
+        mm = _open()
     except OSError:
         return None, None
     try:
-        hdr = struct.unpack_from("<10i", mm, 0)
+        hdr = struct.unpack_from("<10i", mm.buf, 0)
         if not hdr[1] & 1:
             return None, None
         info = mm[hdr[5]: hdr[5] + hdr[4]].split(b"\0")[0].decode("latin-1") if want_info else None
         num_vars, var_off, num_buf = hdr[6], hdr[7], hdr[8]
-        bufs = [struct.unpack_from("<2i", mm, 48 + i * 16) for i in range(num_buf)]
+        bufs = [struct.unpack_from("<2i", mm.buf, 48 + i * 16) for i in range(num_buf)]
         _, buf_off = max(bufs)
         wanted = {}
         for n in names:
@@ -58,14 +116,14 @@ def snapshot(names=(), want_info=True):
         vals = {}
         for i in range(num_vars):
             base = var_off + i * 144
-            vtype, offset = struct.unpack_from("<2i", mm, base)
+            vtype, offset = struct.unpack_from("<2i", mm.buf, base)
             name = mm[base + 16: base + 48].split(b"\0")[0].decode()
             if name in wanted:
                 fmt, size = TYPES[vtype]
                 for idx in wanted[name]:
                     o = offset + (idx or 0) * size
                     key = name if idx is None else f"{name}[{idx}]"
-                    vals[key] = struct.unpack_from("<" + fmt, mm, buf_off + o)[0]
+                    vals[key] = struct.unpack_from("<" + fmt, mm.buf, buf_off + o)[0]
         return vals, info
     finally:
         mm.close()
@@ -75,14 +133,14 @@ def tick():
     """The sim's latest telemetry tick, or None. It only moves while the sim is really running; after the sim
     exits, the shared memory can linger (kept open by other apps) with its old data and 'connected' flag."""
     try:
-        mm = mmap.mmap(-1, 1164 * 1024, MEMNAME, access=mmap.ACCESS_READ)
+        mm = _open()
     except OSError:
         return None
     try:
-        hdr = struct.unpack_from("<10i", mm, 0)
+        hdr = struct.unpack_from("<10i", mm.buf, 0)
         if not hdr[1] & 1:
             return None
-        return max(struct.unpack_from("<i", mm, 48 + i * 16)[0] for i in range(hdr[8]))
+        return max(struct.unpack_from("<i", mm.buf, 48 + i * 16)[0] for i in range(hdr[8]))
     finally:
         mm.close()
 
