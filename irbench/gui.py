@@ -319,7 +319,7 @@ class App(ctk.CTk):
     def show_update(self, info):
         self.update_info = info
         self.update_btn.configure(text=f"Update to {info['version']}", state="normal")
-        self.update_btn.grid(row=0, column=1, sticky="e", padx=(0, _px(10)))
+        self.update_btn.pack(side="right", padx=(0, _px(10)))
 
     def start_update(self):
         info = self.update_info
@@ -455,7 +455,12 @@ class App(ctk.CTk):
         words.pack(side="left", padx=(_px(12), 0))
         tk.Label(words, text="iRacing", font=tkfont(22, "bold"), fg=TEXT, bg=SIDE).pack(anchor="w")
         tk.Label(words, text="B E N C H M A R K", font=tkfont(10, "bold"), fg=ACCENT, bg=SIDE).pack(anchor="w")
-        self.update_btn = ctk.CTkButton(bar, text="", height=34, font=font(13, "bold"), fg_color=GOOD,
+        acts = tk.Frame(bar, bg=SIDE)
+        acts.grid(row=0, column=1, sticky="e", padx=(0, _px(10)))
+        ctk.CTkButton(acts, text="Report a problem", height=34, width=150, font=font(12, "bold"), fg_color=SIDE,
+                      hover_color=CARD2, text_color=MUTED, border_width=1, border_color=LINE,
+                      command=lambda: ReportWindow(self)).pack(side="right")
+        self.update_btn = ctk.CTkButton(acts, text="", height=34, font=font(13, "bold"), fg_color=GOOD,
                                         hover_color=GOOD, text_color="#0b1a10", command=self.start_update)
         self.update_info = None          # shown only once GitHub has a newer release
         nav = tk.Frame(bar, bg=SIDE)
@@ -3052,6 +3057,102 @@ class AskAIWindow(ctk.CTkToplevel):
 
     def show(self):
         subprocess.Popen(["explorer", "/select,", str(self.path)])
+
+
+def report_details(app):
+    """What goes with a problem report besides the person's words: app, PC and the latest run, no files."""
+    from . import sysinfo
+    d = {"app_version": engine.__version__, "page": getattr(app, "page", None),
+         "screen": app.mode_menu.get() if getattr(app, "mode_menu", None) else None,
+         "scene": (getattr(app, "scene", None) or {}).get("id")}
+    try:
+        s = sysinfo.collect()
+        d["system"] = {k: s.get(k) for k in ("cpu", "gpus", "ram", "windows", "iracing_version") if k in s}
+    except Exception as e:
+        d["system_error"] = str(e)
+    runs = history()
+    if runs:
+        r = runs[0]
+        d["latest_run"] = {k: r.get(k) for k in ("app_version", "test_mode", "test_standard", "preset", "replay",
+                                                 "score", "display", "test_display", "iracing")}
+        d["latest_run"]["file"] = Path(r.get("_file", "")).name
+    return d
+
+
+def report_log(n=400):
+    """The end of the app's log file."""
+    f = engine.APPDATA / "app.log"
+    try:
+        return "\n".join(f.read_text(encoding="utf-8", errors="replace").splitlines()[-n:])
+    except OSError:
+        return ""
+
+
+class ReportWindow(ctk.CTkToplevel):
+    """Report a problem: a few words from the person, plus the app's log and PC details, sent to the developer."""
+
+    def __init__(self, app):
+        super().__init__(app, fg_color=BG)
+        self.app = app
+        self.title("Report a problem")
+        self.geometry("560x470")
+        self.resizable(False, False)
+        self.transient(app)
+        self.after(100, self.lift)
+        b = ctk.CTkFrame(self, fg_color="transparent")
+        b.pack(fill="both", expand=True, padx=26, pady=20)
+        ctk.CTkLabel(b, text="Report a problem", font=font(22, "bold"), text_color=TEXT).pack(anchor="w")
+        ctk.CTkLabel(b, text="Tell us what went wrong and what you were doing. It goes straight to the developer.",
+                     font=font(13), text_color=MUTED, wraplength=500, justify="left").pack(anchor="w", pady=(4, 10))
+        self.text = ctk.CTkTextbox(b, height=150, font=font(13), fg_color=CARD, border_width=1, border_color=LINE,
+                                   text_color=TEXT, wrap="word")
+        self.text.pack(fill="x")
+        self.text.focus_set()
+        self.with_log = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(b, text="Include the app's log and my PC details (helps a lot)", variable=self.with_log,
+                        font=font(12), text_color=TEXT, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                        border_color=LINE).pack(anchor="w", pady=(10, 2))
+        who = (account.discord() or {}).get("name")
+        ctk.CTkLabel(b, text=(f"Sent as {who}, so we can follow up on Discord." if who else
+                              "Sign in with Discord first if you'd like us to be able to follow up."),
+                     font=font(11), text_color=DIM).pack(anchor="w")
+        ctk.CTkLabel(b, text="The log and details hold your hardware, settings and app messages: no passwords "
+                     "or personal files.", font=font(11), text_color=DIM, wraplength=500, justify="left").pack(anchor="w")
+        self.msg = ctk.CTkLabel(b, text="", font=font(12, "bold"), text_color=MUTED, wraplength=500, justify="left")
+        self.msg.pack(anchor="w", pady=(8, 0))
+        row = ctk.CTkFrame(b, fg_color="transparent")
+        row.pack(side="bottom", fill="x")
+        self.send_btn = ctk.CTkButton(row, text="Send report", height=40, width=150, font=font(14, "bold"),
+                                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.send)
+        self.send_btn.pack(side="right")
+        ctk.CTkButton(row, text="Cancel", height=40, width=100, font=font(13), fg_color=CARD2, hover_color=LINE,
+                      text_color=TEXT, command=self.destroy).pack(side="right", padx=(0, 10))
+
+    def send(self):
+        text = self.text.get("1.0", "end").strip()
+        if not text:
+            self.msg.configure(text="Write a few words about what went wrong first.", text_color=BAD)
+            return
+        self.send_btn.configure(state="disabled", text="Sending...")
+        log, details = (report_log(), report_details(self.app)) if self.with_log.get() else ("", {})
+        pc = account.pc_name()
+
+        def work():
+            res = upload.report(text, log, details, engine.__version__, pc)
+            self.after(0, lambda: self.done(*res))
+        threading.Thread(target=work, daemon=True).start()
+
+    def done(self, ok, message):
+        if not self.winfo_exists():
+            return
+        self.app.log(f"Problem report: {message}")
+        if ok:
+            self.msg.configure(text=message + " You can close this window.", text_color=GOOD)
+            self.send_btn.configure(text="Sent ✓")
+            self.after(2500, lambda: self.winfo_exists() and self.destroy())
+        else:
+            self.msg.configure(text=message, text_color=BAD)
+            self.send_btn.configure(state="normal", text="Send report")
 
 
 class WhatsNewWindow(ctk.CTkToplevel):

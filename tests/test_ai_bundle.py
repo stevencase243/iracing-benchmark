@@ -40,3 +40,18 @@ def test_run_for_ai_copies_the_zip_to_the_easy_folder(tmp_path, monkeypatch):
 
 def test_prompts_are_in_the_guides():
     assert bundle.PROMPT in bundle.GUIDE and bundle.SWEEP_PROMPT in bundle.SWEEP_GUIDE
+
+
+def test_report_sends_the_words_log_and_details(monkeypatch):
+    import io
+    from irbench import upload
+    sent = {}
+
+    def fake(req, timeout):
+        sent.update(json.loads(req.data.decode()))
+        return io.BytesIO(b'{"ok": true, "id": "R0007"}')
+    monkeypatch.setattr(upload.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(upload.account, "discord", lambda: None)
+    ok, msg = upload.report("it froze", "log line", {"a": 1}, "0.6.7", "SimRig")
+    assert ok and "R0007" in msg
+    assert sent["action"] == "report" and sent["text"] == "it froze" and "account" not in sent

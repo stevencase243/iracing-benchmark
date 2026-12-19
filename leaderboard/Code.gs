@@ -118,6 +118,7 @@ function check_(r) {
 function doPost(e) {
   let r;
   try { r = JSON.parse(e.postData.contents); } catch (err) { return json_({ok: false, error: 'not JSON'}); }
+  if (r && r.action === 'report') return addReport_(r);
   // the per-0.5 s timeline is for the app's own charts: not stored. The sign-in token is checked, never stored.
   delete r.timeline;
   const account = r.account || {};
@@ -316,6 +317,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.scenes) return json_({scenes: scenes_()});
   if (p.stats) return json_(stats_(p));
+  if (p.reports) return listReports_(p);
   if (p.login || p.code || p.error || p.login_status) return login_(p);
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('iRacing Benchmark leaderboard')

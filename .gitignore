@@ -19,3 +19,4 @@ _preview/
 leaderboard/gas/.clasp.json
 .clasprc.json
 release/
+scripts/.reports_seen
