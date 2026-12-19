@@ -71,7 +71,15 @@ prompt like the one at the end, or read it yourself.
    mirrors instead of 1 -8.5; 16 mirror cars instead of 8 -3.0; particles High -2.6; reflections High vs
    Low -1.9; depth of field -1.5; shadow detail -1.3; heat haze -1.0; mirror detail -0.8; HDR, tyre marks,
    virtual mirror, headlights in mirrors, MSAA 4x vs 2x: under 1.
-8. **Windows checks that helped little on the reference PC:** Memory Integrity, Game Mode, core pinning
+8. **Windows settings, read carefully** (`system_deep.json`, `result.json` > `system`):
+   - `power_plan` is the classic plan (Control Panel > Power Options, often "Balanced"). `power_mode` /
+     `power_mode_plugged_in` is the Windows 11 power mode on top of it (Settings > System > Power). "Balanced"
+     plan with "Best performance" mode is a normal, fast setup: don't tell the user to change the plan.
+   - `game_dvr_background_recording` is "Record what happened" (HistoricalCaptureEnabled), the only one that
+     records all the time and costs fps. `game_capture_allowed` (AppCaptureEnabled) and `game_dvr_enabled` only
+     mean recording is possible when the user asks for it: they cost nothing on their own.
+   - "not set (Windows default: ...)" means the setting was never changed, so Windows uses that default.
+9. **Windows checks that helped little on the reference PC:** Memory Integrity, Game Mode, core pinning
    and priority changed fps by under 1. Still worth checking: power plan, background recording (Game
    DVR), Defender scanning iRacing's folders, startup apps.
 

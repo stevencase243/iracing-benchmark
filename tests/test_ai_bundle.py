@@ -55,3 +55,7 @@ def test_report_sends_the_words_log_and_details(monkeypatch):
     ok, msg = upload.report("it froze", "log line", {"a": 1}, "0.6.7", "SimRig")
     assert ok and "R0007" in msg
     assert sent["action"] == "report" and sent["text"] == "it froze" and "account" not in sent
+
+
+def test_guide_explains_windows_recording_and_power_mode():
+    assert "HistoricalCaptureEnabled" in bundle.GUIDE and "power_mode" in bundle.GUIDE

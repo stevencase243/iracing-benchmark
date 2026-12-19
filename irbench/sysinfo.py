@@ -17,6 +17,16 @@ $cls = 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002b
 $vram = @{}
 Get-ChildItem $cls | % { $p = Get-ItemProperty $_.PSPath; if ($p.DriverDesc -and $p.'HardwareInformation.qwMemorySize') { $vram[$p.DriverDesc] = [int64]$p.'HardwareInformation.qwMemorySize' } }
 $plan = (powercfg /getactivescheme) -replace '^.*\((.*)\).*$', '$1'
+function PowerMode($guid) {
+  if (-not $guid) { return 'not set' }
+  switch ($guid) {
+    'ded574b5-45a0-4f42-8737-46345c09c238' { 'Best performance' }
+    '961cc777-2547-4f9d-8174-7d86181b8a7a' { 'Best power efficiency' }
+    '00000000-0000-0000-0000-000000000000' { 'Balanced' }
+    default { "other ($guid)" }
+  }
+}
+$ps = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
 $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers').HwSchMode
 $hvci = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity').Enabled
 $gm = (Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar').AutoGameModeEnabled
@@ -31,6 +41,7 @@ $mons = @(Get-CimInstance -Namespace root\wmi WmiMonitorBasicDisplayParams).Coun
   board = @{ maker = $bb.Manufacturer; model = $bb.Product; bios = $bios.SMBIOSBIOSVersion }
   windows = @{ name = $os.Caption; version = $cv.DisplayVersion; build = "$($cv.CurrentBuild).$($cv.UBR)" }
   power_plan = $plan
+  power_mode = PowerMode $ps.ActiveOverlayAcPowerScheme
   hags = if ($hags -eq 2) { 'on' } elseif ($hags -eq 1) { 'off' } else { 'default' }
   memory_integrity = if ($hvci -eq 1) { 'on' } else { 'off' }
   game_mode = if ($gm -eq 0) { 'off' } else { 'on' }
@@ -143,13 +154,27 @@ $gc = Get-ItemProperty 'HKCU:\System\GameConfigStore'
 $gb = Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar'
 $dvr = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
 $mp = Get-MpComputerStatus
+function PowerMode($guid) {
+  if (-not $guid) { return 'not set' }
+  switch ($guid) {
+    'ded574b5-45a0-4f42-8737-46345c09c238' { 'Best performance' }
+    '961cc777-2547-4f9d-8174-7d86181b8a7a' { 'Best power efficiency' }
+    '00000000-0000-0000-0000-000000000000' { 'Balanced' }
+    default { "other ($guid)" }
+  }
+}
+$ps = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+function OnOff($v, $default) { if ($v -eq 1) { 'on' } elseif ($v -eq 0) { 'off' } else { "not set (Windows default: $default)" } }
 [pscustomobject]@{
   services_running = @(Get-Service | ? Status -eq 'Running' | % Name | Sort-Object)
   startup_apps = @(Get-CimInstance Win32_StartupCommand | % Name | Sort-Object -Unique)
   power_plan = (powercfg /getactivescheme) -replace '^.*\((.*)\).*$', '$1'
-  game_dvr_background_recording = $dvr.AppCaptureEnabled
-  game_dvr_enabled = $gc.GameDVR_Enabled
-  game_bar_auto_game_mode = $gb.AutoGameModeEnabled
+  power_mode_plugged_in = PowerMode $ps.ActiveOverlayAcPowerScheme
+  power_mode_on_battery = PowerMode $ps.ActiveOverlayDcPowerScheme
+  game_capture_allowed = OnOff $dvr.AppCaptureEnabled 'on'
+  game_dvr_background_recording = OnOff $dvr.HistoricalCaptureEnabled 'off'
+  game_dvr_enabled = OnOff $gc.GameDVR_Enabled 'on'
+  game_bar_auto_game_mode = OnOff $gb.AutoGameModeEnabled 'on'
   defender_realtime = $mp.RealTimeProtectionEnabled
   usb_controllers = @(Get-CimInstance Win32_USBController | % Name)
   usb_hid_devices = @(Get-PnpDevice -PresentOnly -Class HIDClass | % FriendlyName | Sort-Object -Unique)
